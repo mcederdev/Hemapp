@@ -4,7 +4,7 @@ Alla önskemål som Magnus har bett om, och hur långt de har kommit. Listan upp
 
 Samma lista finns överst i dokumentet [Hemappen – önskemål och förbättringsidéer](https://claude.ai/artifact/HD2vtyY5PeqVHSoAAcPiC9), som också har förbättringsidéerna 1–71. Båda uppdateras samtidigt.
 
-Senast uppdaterad: 2026-11-20 (VAB döljer hämtningen, skanning flyttad till plusknappen).
+Senast uppdaterad: 2026-12-02 (appen anpassad till de 10 UI/UX-principerna).
 
 **Status:** ✅ klart · 🟡 delvis eller väntar på någon · ⏳ pågår · ⬜ inte byggt (väntar på besked) · ⏸️ pausat
 
@@ -26,6 +26,7 @@ Senast uppdaterad: 2026-11-20 (VAB döljer hämtningen, skanning flyttad till pl
 | ⬜ | Kvitto: fota kvittot för priser och varor, utan dubbletter mot det som redan bockats av | Plan B. Kan göras gratis med textigenkänning i telefonen eller iPhonens Live Text. Väntar på besked |
 | 🟡 | Definiera vilka varor som är skafferivaror (pasta, ris, gryn, alla sorters mjöl, konserver, baljväxter, nötter, frön, torkad frukt, oljor, såser, sirap, kokos, kaffe, te) | Byggt 2026-11-20 i PR #17, väntar på att Magnus testar och mergar. Listan syns i appen under Skafferi → "Vad räknas som skafferivaror?" |
 | ⬜ | Mat: standardportioner efter vårdnadsveckor, kopiera förra veckans meny, dra av lagat från skafferiet | Idéer från mat-ombyggnaden |
+| 🟡 | Följa de 10 UI/UX-principerna (bekräfta med puls, väx på plats, ikoner med oskärpa, gummiband, maskavtäckning, dämpad bakgrund, snabba vanliga saker, stora träffytor, korta menyer, svar under 400 ms) | Byggt 2026-12-02, PR öppen, väntar på att Magnus testar och mergar. Gäller som standard för allt nytt. Respekterar Reducera rörelse |
 | ⏸️ | Byta namn på appen | Pausat tills Magnus säger till |
 | ⏸️ | Egen mailtjänst (Brevo), e-postverifiering och skydd mot läckta lösenord | Påminn om appen ska användas av fler än familjerna och några testfamiljer |
 
