@@ -8,6 +8,7 @@ import Chores, { setSharedLink } from './components/Chores'
 import Today from './components/Today'
 import Icon from './components/Icon'
 import ErrorBoundary from './components/ErrorBoundary'
+import { SavedPulse, Skeleton } from './components/Feedback'
 import { withInitials } from './components/MemberPicker'
 import { applyAccent } from './lib/accent'
 import { resolveMenu, SHORT, setMenuState, groupMore } from './lib/menu'
@@ -72,9 +73,9 @@ export default function App() {
       </div>
     )
   }
-  if (session === undefined) return <div className="center">Laddar…</div>
+  if (session === undefined) return <Skeleton full />
   if (!session) return <Landing />
-  if (me === undefined) return <div className="center">Laddar…</div>
+  if (me === undefined) return <Skeleton full />
   if (!me && guest) return <GuestHome guest={guest} />
   if (!me) return <Setup onDone={loadMe} />
   return <Home me={me} />
@@ -154,7 +155,7 @@ function Home({ me }) {
   }, [household?.id, household?.stats_from])
   const testBar = test ? <div className="test-bar"><span>🧪 TESTLÄGE · räknas inte i statistiken</span><button onClick={toggleTest}>Avsluta</button></div> : null
 
-  if (tab === 'kitchen') return <div className={test ? 'testmode' : ''}>{testBar}<Kitchen {...props} onExit={() => pick('today')} /></div>
+  if (tab === 'kitchen') return <div className={test ? 'testmode' : ''}>{testBar}<Kitchen {...props} onExit={() => pick('today')} /><SavedPulse /></div>
 
   return (
     <div className={`app ${household?.theme?.accent ? 'own-accent' : ''} ${test ? 'testmode' : ''}`} data-tab={tab}>
@@ -162,7 +163,7 @@ function Home({ me }) {
       {offlineBar}
       <main>
         <ErrorBoundary key={tab}>
-        <Suspense fallback={<p className="muted pad">Laddar…</p>}>
+        <Suspense fallback={<Skeleton />}>
         {tab === 'today' && <Today {...props} />}
         {tab === 'more' && (
           <section>
@@ -203,11 +204,12 @@ function Home({ me }) {
       <nav className="tabs">
         {TABS.map((t) => (
           <button key={t.id} className={active === t.id ? 'active' : ''} onClick={() => pick(t.id)}>
-            <span className="tab-ico"><Icon name={t.icon} size={24} strokeWidth={active === t.id ? 2.4 : 1.8} />{(t.id === 'more' ? MORE.some((m) => m.id === 'messages') : t.id === 'messages') && unread > 0 && <span className="tab-badge">{unread}</span>}</span>
+            <span className="tab-ico"><Icon key={active === t.id ? 'on' : 'off'} name={t.icon} size={24} strokeWidth={active === t.id ? 2.4 : 1.8} className="ico-in" />{(t.id === 'more' ? MORE.some((m) => m.id === 'messages') : t.id === 'messages') && unread > 0 && <span className="tab-badge">{unread}</span>}</span>
             <span>{t.id === 'more' ? t.label : SHORT[t.id] || t.label}</span>
           </button>
         ))}
       </nav>
+      <SavedPulse />
     </div>
   )
 }
