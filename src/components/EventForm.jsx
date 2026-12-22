@@ -1,0 +1,84 @@
+import { useState } from 'react'
+import { CATEGORIES, guessCategory } from '../lib/categories'
+import { newEvent, oneOccurrence, wholeEvent, formFromEvent, REPEAT_KEEP } from '../lib/eventForm'
+import { prettyDay, iso } from '../lib/dates'
+import { describe } from './EventRow'
+import MemberPicker from './MemberPicker'
+import Sheet from './Sheet'
+
+const REPEATS = [
+  { v: '', label: 'Upprepa inte' }, { v: 'daily', label: 'Varje dag' }, { v: 'weekdays', label: 'Vardagar (mån–fre)' }, { v: 'weekdays2', label: 'Vardagar varannan vecka' }, { v: 'weekly', label: 'Varje vecka' },
+  { v: 'biweekly', label: 'Varannan vecka' }, { v: 'monthly', label: 'Varje månad' }, { v: 'yearly', label: 'Varje år' }
+]
+const REMIND = [{ v: 0, label: 'Ingen påminnelse' }, { v: 15, label: '15 min innan' }, { v: 30, label: '30 min innan' }, { v: 60, label: '1 timme innan' }, { v: 120, label: '2 timmar innan' }]
+
+// Samma ruta för ny och befintlig händelse. occ = tillfället som ändras, annars skapas en ny på dagen date.
+export default function EventForm({ events, members, rules, occ = null, date, onClose, onSaved }) {
+  const [form, setForm] = useState(() => (occ ? formFromEvent(occ) : { title: '', date, time: '', endTime: '', member: null, location: '', repeat: '', until: '', remind: 30, category: '', catTouched: false }))
+  const [scope, setScope] = useState('one')
+  const series = !!occ?.rrule
+  const one = series && scope === 'one'
+  const set = (v) => setForm((f) => ({ ...f, ...v }))
+  // Ett eget antal minuter (t.ex. från en import) ska inte försvinna ur listan
+  const remind = REMIND.some((r) => r.v === Number(form.remind)) ? REMIND : [...REMIND, { v: form.remind, label: `${form.remind} min innan` }]
+
+  const save = async (e) => {
+    e.preventDefault()
+    if (!form.title.trim()) return
+    onClose()
+    if (!occ) await events.insert(newEvent(form))
+    else if (one) {
+      // Kopian sparas först, så att tillfället aldrig försvinner om något går fel
+      const made = await events.insert(oneOccurrence(occ, form))
+      if (!made) return
+      await events.update(occ.id, { exdates: [...(occ.exdates || []), occ.start.toISOString()] })
+    } else await events.update(occ.id, wholeEvent(occ, form))
+    onSaved?.(form.date)
+  }
+
+  return (
+    <Sheet title={occ ? 'Ändra händelse' : 'Ny händelse'} onClose={onClose}>
+      <form className="stack" onSubmit={save}>
+        {series && (
+          <div className="seg" role="group" aria-label="Vad ska ändras?">
+            <button type="button" className={one ? 'active' : ''} aria-pressed={one} onClick={() => setScope('one')}>Bara {prettyDay(iso(occ.start))}</button>
+            <button type="button" className={one ? '' : 'active'} aria-pressed={!one} onClick={() => setScope('all')}>Alla tillfällen</button>
+          </div>
+        )}
+        <input placeholder="Vad händer?" aria-label="Vad händer?" value={form.title} onChange={(e) => set({ title: e.target.value, category: form.catTouched ? form.category : guessCategory(e.target.value, rules) || '' })} autoFocus={!occ} />
+        <CategoryChips value={form.category} onChange={(c) => set({ category: c, catTouched: true })} />
+        <label className="field"><span className="muted small">Datum</span><input type="date" value={form.date} onChange={(e) => set({ date: e.target.value })} required /></label>
+        <div className="row">
+          <label className="field"><span className="muted small">Start</span><input type="time" value={form.time} onChange={(e) => set({ time: e.target.value })} /></label>
+          <label className="field"><span className="muted small">Slut</span><input type="time" value={form.endTime} onChange={(e) => set({ endTime: e.target.value })} /></label>
+        </div>
+        <p className="muted small">{form.time && form.endTime && form.endTime < form.time ? 'Slutar nästa dag.' : 'Lämna tiden tom för en heldagshändelse.'}</p>
+        <div className="row">
+          <MemberPicker members={members} value={form.member} onChange={(m) => set({ member: m })} emptyLabel="Hela familjen" />
+          <input placeholder="Plats" aria-label="Plats" value={form.location} onChange={(e) => set({ location: e.target.value })} />
+        </div>
+        {!one && (
+          <div className="row">
+            <select value={form.repeat} aria-label="Upprepning" onChange={(e) => set({ repeat: e.target.value })}>
+              {form.repeat === REPEAT_KEEP || (occ && formFromEvent(occ).repeat === REPEAT_KEEP) ? <option value={REPEAT_KEEP}>Som nu: {describe(occ.rrule)}</option> : null}
+              {REPEATS.map((r) => <option key={r.v} value={r.v}>{r.label}</option>)}
+            </select>
+            {form.repeat && form.repeat !== REPEAT_KEEP && <label className="field"><span className="muted small">Slutar (valfritt)</span><input type="date" value={form.until} min={form.date} onChange={(e) => set({ until: e.target.value })} /></label>}
+          </div>
+        )}
+        {form.time && <select value={form.remind} aria-label="Påminnelse" onChange={(e) => set({ remind: e.target.value })}>{remind.map((r) => <option key={r.v} value={r.v}>{r.label}</option>)}</select>}
+        <button className="primary">Spara</button>
+      </form>
+    </Sheet>
+  )
+}
+
+export function CategoryChips({ value, onChange }) {
+  return (
+    <div className="chips">
+      {CATEGORIES.map((c) => (
+        <button type="button" key={c.id} className={`chip ${value === c.id ? 'on' : ''}`} onClick={() => onChange(value === c.id ? '' : c.id)}>{c.emoji} {c.label}</button>
+      ))}
+    </div>
+  )
+}

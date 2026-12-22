@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { ACCENTS, applyAccent } from '../lib/accent'
 import Icon from './Icon'
+import { exportAll } from '../lib/exportTables'
 import { iso as localDay } from '../lib/dates'
 
 // Profilbild: tryck på bilden för att välja en ny. Förminskas till 256 px i telefonen innan den laddas upp.
@@ -134,8 +135,6 @@ export function Guests({ guests, guestsTable }) {
 }
 
 // Exportera allt: en JSON-fil med hushållets data och kalendern som .ics
-const EXPORT_TABLES = ['households', 'members', 'events', 'shopping_lists', 'shopping_items', 'item_catalog', 'chores', 'chore_plans', 'chore_templates', 'routines', 'dishes', 'meal_plan',
-  'bills', 'settlements', 'vab_days', 'reminders', 'birthdays', 'notes', 'messages', 'custody', 'packing_items', 'medicines', 'pickups', 'moods', 'grocery_spend', 'pantry_items', 'subscriptions', 'cars', 'guests', 'medicine_takes']
 export function ExportData({ householdId, household }) {
   const [busy, setBusy] = useState(false)
   const save = (name, text, type) => {
@@ -148,17 +147,14 @@ export function ExportData({ householdId, household }) {
   const stamp = new Date().toISOString().slice(0, 10)
   const json = async () => {
     setBusy(true)
-    const out = { exported_at: new Date().toISOString() }
-    for (const t of EXPORT_TABLES) {
-      const q = supabase.from(t).select('*')
-      const { data } = t === 'households' ? await q.eq('id', householdId) : t === 'events' || t === 'members' || t === 'messages' || t === 'medicine_takes' ? await q : await q.eq('household_id', householdId)
-      out[t] = data || []
-    }
-    save(`hemappen-${stamp}.json`, JSON.stringify(out, null, 2), 'application/json')
+    const { out, failed } = await exportAll(supabase, householdId)
+    save(`hemappen-${stamp}.json`, JSON.stringify({ exported_at: new Date().toISOString(), ...(failed.length ? { saknas: failed } : {}), ...out }, null, 2), 'application/json')
+    if (failed.length) alert(`Kopian är inte komplett. Det här kunde inte hämtas: ${failed.join(', ')}. Försök igen om en stund.`)
     setBusy(false)
   }
   const ics = async () => {
-    const { data } = await supabase.from('events').select('*').eq('household_id', householdId)
+    const { data, error } = await supabase.from('events').select('*').eq('household_id', householdId)
+    if (error) return alert('Kalendern kunde inte hämtas. Försök igen om en stund.')
     save(`kalender-${stamp}.ics`, toIcs(data || [], household?.name), 'text/calendar')
   }
   return (

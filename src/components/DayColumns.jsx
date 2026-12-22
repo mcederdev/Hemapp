@@ -11,7 +11,7 @@ import { shows } from '../lib/menu'
 const PX = 46 // pixlar per timme
 
 // Dagvy med en kolumn per person, händelser som block i rätt höjd
-export default function DayColumns({ occ, day, members, onRemove, onVab, onSick, me, badgeFor, householdId, rules }) {
+export default function DayColumns({ occ, day, members, onRemove, onEdit, onVab, onSick, me, badgeFor, householdId, rules }) {
   const [open, setOpen] = useState(null)
   const now = useNow()
   const d0 = new Date(day); d0.setHours(0, 0, 0, 0)
@@ -96,6 +96,7 @@ export default function DayColumns({ occ, day, members, onRemove, onVab, onSick,
           <div className="stack">
             {onVab && byId[open.member_id]?.role === 'child' && <button className="primary" onClick={() => { const o = open; setOpen(null); onVab(o) }}>🤒 {byId[open.member_id].name} är sjuk – VAB</button>}
             {onSick && byId[open.member_id] && byId[open.member_id].role !== 'child' && !open.all_day && <button onClick={() => { const o = open; setOpen(null); onSick(o) }}>🤒 {open.member_id === me?.id ? 'Jag är sjuk' : `${byId[open.member_id].name} är sjuk`}</button>}
+            {onEdit && <button onClick={() => { const o = open; setOpen(null); onEdit(o) }}>✎ Ändra händelsen</button>}
             {onRemove && <button className="danger w100" onClick={() => { onRemove(open); setOpen(null) }}>Ta bort händelsen</button>}
           </div>
         </Sheet>

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { supabase, isConfigured } from './supabase'
-import { useTable, pendingCount } from './useTable'
+import { useTable, pendingCount, failedChanges, retryFailed, dropFailed } from './useTable'
 import { useLinked } from './useLinked'
 import Messages, { lastSeen } from './components/Messages'
 import Shopping from './components/Shopping'
@@ -12,6 +12,7 @@ import { SavedPulse, Skeleton } from './components/Feedback'
 import { withInitials } from './components/MemberPicker'
 import { applyAccent } from './lib/accent'
 import { resolveMenu, SHORT, setMenuState, groupMore } from './lib/menu'
+import { linkState } from './lib/authError'
 import { isTest, setTest, testSince, removeTestData } from './lib/testmode'
 
 // Flikarna laddas först när de öppnas, så att appen startar snabbare
@@ -31,20 +32,26 @@ const Stats = lazy(() => import('./components/Stats'))
 const Reminders = lazy(() => import('./components/Reminders'))
 const PickupsPage = lazy(() => import('./components/Pickups').then((m) => ({ default: m.PickupsPage })))
 
+const NewPassword = lazy(() => import('./components/Auth').then((m) => ({ default: m.NewPassword })))
+// Läses direkt vid start, innan Supabase städar bort det ur adressen
+const openedFrom = linkState(location.hash)
+
 const MenuEdit = lazy(() => import('./components/MenuEdit'))
 
 export default function App() {
   const [session, setSession] = useState(undefined)
   const [me, setMe] = useState(undefined)
   const [guest, setGuest] = useState(null)
+  const [recovery, setRecovery] = useState(openedFrom === 'recovery')
 
   useEffect(() => {
     if (!isConfigured) return
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
     const { data } = supabase.auth.onAuthStateChange((e, s) => {
       setSession(s)
+      if (e === 'PASSWORD_RECOVERY') setRecovery(true)
       // Utloggad: rensa sparade kopior i telefonen
-      if (e === 'SIGNED_OUT') { try { Object.keys(localStorage).filter((k) => k.startsWith('cache:') || k === 'outbox' || k === 'me').forEach((k) => localStorage.removeItem(k)) } catch { /* */ } }
+      if (e === 'SIGNED_OUT') { try { Object.keys(localStorage).filter((k) => k.startsWith('cache:') || k.startsWith('outbox') || k === 'me').forEach((k) => localStorage.removeItem(k)) } catch { /* */ } }
     })
     return () => data.subscription.unsubscribe()
   }, [])
@@ -74,7 +81,8 @@ export default function App() {
     )
   }
   if (session === undefined) return <Skeleton full />
-  if (!session) return <Landing />
+  if (!session) return <Landing expired={openedFrom === 'expired'} />
+  if (recovery) return <NewPassword onDone={() => setRecovery(false)} />
   if (me === undefined) return <Skeleton full />
   if (!me && guest) return <GuestHome guest={guest} />
   if (!me) return <Setup onDone={loadMe} />
@@ -129,12 +137,21 @@ function Home({ me }) {
 
   const [online, setOnline] = useState(navigator.onLine)
   const [pending, setPending] = useState(pendingCount())
+  const [failed, setFailed] = useState(failedChanges)
   useEffect(() => {
-    const up = () => { setOnline(navigator.onLine); setPending(pendingCount()) }
+    const up = () => { setOnline(navigator.onLine); setPending(pendingCount()); setFailed(failedChanges()) }
     for (const e of ['online', 'offline', 'outbox-changed', 'outbox-flushed']) window.addEventListener(e, up)
     return () => { for (const e of ['online', 'offline', 'outbox-changed', 'outbox-flushed']) window.removeEventListener(e, up) }
   }, [])
   const offlineBar = !online || pending ? <div className="offline-bar">{online ? `Skickar ${pending} ${pending === 1 ? 'ändring' : 'ändringar'}…` : `Ingen anslutning${pending ? ` · ${pending} ${pending === 1 ? 'ändring' : 'ändringar'} skickas sen` : ''}`}</div> : null
+
+  const failedBar = failed.length > 0 && online && !pending ? (
+    <div className="offline-bar failed" role="alert">
+      <span>{failed.length} {failed.length === 1 ? 'ändring' : 'ändringar'} kunde inte sparas</span>
+      <button onClick={retryFailed}>Försök igen</button>
+      <button onClick={() => confirm(`Släng ${failed.length === 1 ? 'ändringen' : 'ändringarna'}? Det du gjorde utan nät sparas då inte.`) && dropFailed()}>Släng</button>
+    </div>
+  ) : null
 
   // Testläge: det man gör räknas inte i statistiken och kan tas bort när man avslutar. Gäller bara den här telefonen.
   const [test, setTestState] = useState(isTest())
@@ -155,12 +172,12 @@ function Home({ me }) {
   }, [household?.id, household?.stats_from])
   const testBar = test ? <div className="test-bar"><span>🧪 TESTLÄGE · räknas inte i statistiken</span><button onClick={toggleTest}>Avsluta</button></div> : null
 
-  if (tab === 'kitchen') return <div className={test ? 'testmode' : ''}>{testBar}<Kitchen {...props} onExit={() => pick('today')} /><SavedPulse /></div>
+  if (tab === 'kitchen') return <div className={test ? 'testmode' : ''}>{testBar}{failedBar}<Kitchen {...props} onExit={() => pick('today')} /><SavedPulse /></div>
 
   return (
     <div className={`app ${household?.theme?.accent ? 'own-accent' : ''} ${test ? 'testmode' : ''}`} data-tab={tab}>
       {testBar}
-      {offlineBar}
+      {offlineBar || failedBar}
       <main>
         <ErrorBoundary key={tab}>
         <Suspense fallback={<Skeleton />}>

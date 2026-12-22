@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Auth from './Auth'
+import { authError } from '../lib/authError'
 
 const FEATURES = [
   { img: 'idag', title: 'Hela dagen på ett ställe', text: 'Vad som händer idag, kvällens middag med recept, medicinen som ska tas, sysslor och lappar till varandra. Tryck på en person för att bara se deras saker.' },
@@ -27,9 +28,9 @@ const COPARENT = [
 const MORE = ['🚸 Vem lämnar och hämtar på skolan, med varning om det krockar med jobbet', '⭐ Prio-varor på inköpslistan', '🥛 Skafferi med bäst-före', '💰 Räkningar som delas efter inkomst', '📺 Abonnemang med påminnelse om uppsägning', '⏱️ Övertidsräknare enligt kollektivavtal', '🎂 Födelsedagar och årliga påminnelser', '🔔 Notiser på mobilen varje morgon', '🧭 Välj själv vilka sidor du vill se', '📊 Statistik över sysslor och sjukdagar']
 
 // Startsida för den som inte är inloggad: vad appen är, med bilder
-export default function Landing() {
-  const [auth, setAuth] = useState(null)
-  if (auth) return <Auth initialMode={auth} onBack={() => setAuth(null)} />
+export default function Landing({ expired = false }) {
+  const [auth, setAuth] = useState(expired ? 'forgot' : null)
+  if (auth) return <Auth initialMode={auth} initialMsg={expired && auth === 'forgot' ? authError({ code: 'otp_expired' }) : ''} onBack={() => setAuth(null)} />
   return (
     <div className="landing">
       <header className="ld-top">

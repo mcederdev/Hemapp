@@ -2,7 +2,7 @@
 // Anropas var 5:e minut av pg_cron (se migrations/003_push.sql).
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import webpush from 'npm:web-push@3.6.7'
-import { occurrences } from './rrule.js'
+import { spans, localDay, dayLines } from './swedish.js'
 import { planDue } from './plans.js'
 import { nextBirthday, daysUntil } from './yearly.js'
 import { nextHandover, withAnchor } from './custody.js'
@@ -108,11 +108,11 @@ Deno.serve(async (req) => {
     for (const e of events ?? []) {
       if (e.all_day || !e.remind_minutes) continue
       const windowEnd = new Date(now.getTime() + e.remind_minutes * 60000)
-      const occ = occurrences(new Date(e.starts_at), e.rrule, now, windowEnd, e.exdates)
-      for (const o of occ) {
+      for (const { start: o, end } of spans(e, now, windowEnd)) {
+        if (o < now) continue
         if (e.reminded_at && new Date(e.reminded_at).getTime() >= o.getTime() && sentThisRun.get(e.id) !== o.getTime()) continue
         const who = nameOf(e.member_id)
-        const endTxt = e.ends_at ? '–' + time(new Date(o.getTime() + new Date(e.ends_at).getTime() - new Date(e.starts_at).getTime())) : ''
+        const endTxt = end ? '–' + time(end) : ''
         await send({ title: `${e.title} kl ${time(o)}${endTxt}`, body: [who, e.location].filter(Boolean).join(' · ') || 'Snart dags', url: '/?tab=calendar' })
         await db.from('events').update({ reminded_at: o.toISOString() }).eq('id', e.id)
         sentThisRun.set(e.id, o.getTime())
@@ -122,25 +122,7 @@ Deno.serve(async (req) => {
 
     // Morgonsammanfattning
     if (hour >= h.morning_push_hour && h.last_morning_push !== todayLocal) {
-      const dayStart = new Date(`${todayLocal}T00:00:00`)
-      // Justera till svensk tid: hitta UTC-förskjutning
-      const offsetH = Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: '2-digit', hour12: false }).format(new Date(`${todayLocal}T12:00:00Z`))) - 12
-      dayStart.setUTCHours(dayStart.getUTCHours() - offsetH)
-      const dayEnd = new Date(dayStart.getTime() + 86400000)
-      const dur = (e: { starts_at: string; ends_at: string | null }) => (e.ends_at ? new Date(e.ends_at).getTime() - new Date(e.starts_at).getTime() : 0)
-      // Händelser som började igår och fortsätter idag
-      const continuing = (events ?? []).filter((e) => !e.all_day && e.ends_at).flatMap((e) =>
-        occurrences(new Date(e.starts_at), e.rrule, new Date(dayStart.getTime() - dur(e)), dayStart, e.exdates)
-          .map((o) => new Date(o.getTime() + dur(e)))
-          .filter((end) => end > dayStart)
-          .map((end) => `Dag2 ${e.title} till ${time(end)}`))
-      const todays = [
-        ...continuing,
-        ...(events ?? []).flatMap((e) =>
-          e.all_day
-            ? (new Date(e.starts_at) < dayEnd && new Date(e.ends_at ?? e.starts_at) > dayStart && !(continuing.length && e.title.trim().toLowerCase() === 'dag2') ? [`${e.title} (heldag)`] : [])
-            : occurrences(new Date(e.starts_at), e.rrule, dayStart, dayEnd, e.exdates).map((o) => `${time(o)}${e.ends_at ? '–' + time(new Date(o.getTime() + dur(e))) : ''} ${e.title}`))
-      ]
+      const todays = dayLines(events ?? [], localDay(todayLocal), localDay(todayLocal, 1))
       const { data: chores } = await db.from('chores').select('title, assigned_to').eq('household_id', h.id).eq('done', false).lte('due_date', todayLocal)
       const { data: meal } = await db.from('meal_plan').select('dish').eq('household_id', h.id).eq('day', todayLocal).maybeSingle()
       const parts = []
@@ -248,18 +230,15 @@ Deno.serve(async (req) => {
     // Veckoöversikt söndag kväll kl 19: vad som händer nästa vecka
     const wd = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' }).format(now)
     if (wd === 'Sun' && hour >= 19 && h.last_week_push !== todayLocal) {
-      const offsetH = Number(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: '2-digit', hour12: false }).format(new Date(`${todayLocal}T12:00:00Z`))) - 12
-      const start = new Date(`${todayLocal}T00:00:00Z`); start.setUTCDate(start.getUTCDate() + 1); start.setUTCHours(start.getUTCHours() - offsetH)
-      const end = new Date(start.getTime() + 7 * 86400000)
+      const start = localDay(todayLocal, 1), end = localDay(todayLocal, 8)
       const dayName = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: TZ, weekday: 'short' })
       const items: [number, string][] = []
       for (const e of events ?? []) {
         if (e.title?.trim().toLowerCase() === 'dag2') continue
-        for (const o of occurrences(new Date(e.starts_at), e.rrule, start, end, e.exdates)) items.push([o.getTime(), `${dayName(o)} ${e.all_day ? '' : time(o) + ' '}${e.title}`])
+        for (const { start: o } of spans(e, start, end)) if (o >= start) items.push([o.getTime(), `${dayName(o)} ${e.all_day ? '' : time(o) + ' '}${e.title}`])
       }
       items.sort((a, b) => a[0] - b[0])
-      const lastDay = new Date(end.getTime() - 3600000).toISOString().slice(0, 10)
-      const { data: meals } = await db.from('meal_plan').select('day').eq('household_id', h.id).gte('day', start.toISOString().slice(0, 10)).lte('day', lastDay)
+      const { data: meals } = await db.from('meal_plan').select('day').eq('household_id', h.id).gte('day', localParts(start).date).lt('day', localParts(end).date)
       const lines = []
       if (items.length) lines.push(`📅 ${items.length} händelser: ${items.slice(0, 5).map((x) => x[1]).join(', ')}${items.length > 5 ? '…' : ''}`)
       else lines.push('📅 Inget inplanerat än')

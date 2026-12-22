@@ -2,10 +2,10 @@ import { useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
 import { parseIcs } from '../lib/ics'
-import { simpleRrule } from '../lib/rrule'
 import { expandEvents, dayList } from '../lib/events'
 import { iso, today, parseDay, startOfWeek, addDays } from '../lib/dates'
 import MemberPicker from './MemberPicker'
+import EventForm, { CategoryChips } from './EventForm'
 import EventRow from './EventRow'
 import Icon from './Icon'
 import Sheet, { Fab } from './Sheet'
@@ -14,14 +14,9 @@ import DayColumns from './DayColumns'
 import VabForm from './VabForm'
 import { EventOvertime } from './Overtime'
 import { custodyForDay, custodyStatus } from './Custody'
-import { CATEGORIES, catById, guessCategory, rulePrefix } from '../lib/categories'
+import { guessCategory, rulePrefix } from '../lib/categories'
 import { shows } from '../lib/menu'
 
-const REPEATS = [
-  { v: '', label: 'Upprepa inte' }, { v: 'daily', label: 'Varje dag' }, { v: 'weekdays', label: 'Vardagar (mån–fre)' }, { v: 'weekdays2', label: 'Vardagar varannan vecka' }, { v: 'weekly', label: 'Varje vecka' },
-  { v: 'biweekly', label: 'Varannan vecka' }, { v: 'monthly', label: 'Varje månad' }, { v: 'yearly', label: 'Varje år' }
-]
-const REMIND = [{ v: 0, label: 'Ingen påminnelse' }, { v: 15, label: '15 min innan' }, { v: 30, label: '30 min innan' }, { v: 60, label: '1 timme innan' }, { v: 120, label: '2 timmar innan' }]
 const WD = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön']
 
 export default function Calendar({ householdId, members, people, me, go, household, households, custody, linked, focus: who, setFocus: setWho }) {
@@ -33,7 +28,7 @@ export default function Calendar({ householdId, members, people, me, go, househo
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
   const [selected, setSelected] = useState(today())
   const [showForm, setShowForm] = useState(false)
-  const [form, setForm] = useState({ title: '', date: today(), time: '', endTime: '', member: null, location: '', repeat: '', until: '', remind: 30, category: '', catTouched: false })
+  const [editing, setEditing] = useState(null)
   const [importMember, setImportMember] = useState(null)
   const [msg, setMsg] = useState('')
   const [mode, setMode] = useState(() => { try { return localStorage.getItem('calMode') || 'week' } catch { return 'week' } })
@@ -64,20 +59,6 @@ export default function Calendar({ householdId, members, people, me, go, househo
   const now0 = parseDay(t); const in14 = new Date(now0); in14.setDate(in14.getDate() + 14)
   // Kommande: börjar idag eller senare och inte den dag som redan visas ovanför
   const upcoming = expandEvents(filtered, now0, in14).filter((o) => o.start >= now0 && iso(o.start) !== iso(selDate)).filter((o) => !(o.all_day && o.title.trim().toLowerCase() === 'dag2' && occ.some((x) => !x.all_day && x.start < o.start && x.end && x.end > o.start)))
-
-  const add = (e) => {
-    e.preventDefault()
-    if (!form.title.trim()) return
-    const allDay = !form.time
-    const starts = new Date(`${form.date}T${form.time || '00:00'}`)
-    const ends = form.endTime ? new Date(`${form.date}T${form.endTime}`) : null
-    events.insert({
-      title: form.title.trim(), starts_at: starts.toISOString(), ends_at: ends?.toISOString() || null, all_day: allDay,
-      member_id: form.member, location: form.location || null, rrule: simpleRrule(form.repeat, form.until), category: form.category || null, remind_minutes: allDay ? 0 : Number(form.remind)
-    })
-    setForm({ ...form, title: '', time: '', endTime: '', location: '', repeat: '', until: '', category: '', catTouched: false })
-    setShowForm(false)
-  }
 
   const importFile = async (e) => {
     const file = e.target.files[0]
@@ -219,36 +200,12 @@ export default function Calendar({ householdId, members, people, me, go, househo
         </p>
       })}
 
-      <Fab onClick={() => { setForm({ ...form, date: selected }); setShowForm(true) }} label="Ny händelse" />
-      {showForm && (
-        <Sheet title="Ny händelse" onClose={() => setShowForm(false)}>
-        <form className="stack" onSubmit={add}>
-          <input placeholder="Vad händer?" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value, category: form.catTouched ? form.category : guessCategory(e.target.value, rules) || '' })} autoFocus />
-          <CategoryChips value={form.category} onChange={(c) => setForm({ ...form, category: c, catTouched: true })} />
-          <label className="field"><span className="muted small">Datum</span><input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required /></label>
-          <div className="row">
-            <label className="field"><span className="muted small">Start</span><input type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} /></label>
-            <label className="field"><span className="muted small">Slut</span><input type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} /></label>
-          </div>
-          <p className="muted small">Lämna tiden tom för en heldagshändelse.</p>
-          <div className="row">
-            <MemberPicker members={members} value={form.member} onChange={(m) => setForm({ ...form, member: m })} emptyLabel="Hela familjen" />
-            <input placeholder="Plats" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
-          </div>
-          <div className="row">
-            <select value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value })}>{REPEATS.map((r) => <option key={r.v} value={r.v}>{r.label}</option>)}</select>
-            {form.repeat && <label className="field"><span className="muted small">Slutar (valfritt)</span><input type="date" value={form.until} min={form.date} onChange={(e) => setForm({ ...form, until: e.target.value })} /></label>}
-          </div>
-          <div className="row">
-            {form.time && <select value={form.remind} onChange={(e) => setForm({ ...form, remind: e.target.value })}>{REMIND.map((r) => <option key={r.v} value={r.v}>{r.label}</option>)}</select>}
-          </div>
-          <button className="primary">Spara</button>
-        </form>
-        </Sheet>
-      )}
+      <Fab onClick={() => setShowForm(true)} label="Ny händelse" />
+      {showForm && <EventForm events={events} members={members} rules={rules} date={selected} onClose={() => setShowForm(false)} />}
+      {editing && <EventForm events={events} members={editing.member_id && !members.some((m) => m.id === editing.member_id) && byId[editing.member_id] ? [...members, byId[editing.member_id]] : members} rules={rules} occ={editing} onClose={() => setEditing(null)} onSaved={pickDay} />}
 
       {mode === 'day'
-        ? <DayColumns occ={selOcc} day={selDate} members={who ? members.filter((m) => m.id === who) : members} onRemove={removeEvent} onVab={startVab} onSick={startSick} me={me} badgeFor={badgeFor} householdId={householdId} rules={rules} />
+        ? <DayColumns occ={selOcc} day={selDate} members={who ? members.filter((m) => m.id === who) : members} onRemove={removeEvent} onEdit={setEditing} onVab={startVab} onSick={startSick} me={me} badgeFor={badgeFor} householdId={householdId} rules={rules} />
         : <EventList list={selOcc} day={selDate} byId={byId} onRemove={removeEvent} onOpen={setOpened} badgeFor={badgeFor} empty="Inget denna dag." />}
 
       {opened && (
@@ -266,6 +223,7 @@ export default function Calendar({ householdId, members, people, me, go, househo
             {byId[opened.member_id] && byId[opened.member_id].role !== 'child' && !opened.all_day && (
               <button onClick={() => startSick(opened)}>🤒 {opened.member_id === me.id ? 'Jag är sjuk' : `${byId[opened.member_id].name} är sjuk`}</button>
             )}
+            <button onClick={() => { const o = opened; setOpened(null); setEditing(o) }}>✎ Ändra händelsen</button>
             <button className="danger" onClick={() => { const o = opened; setOpened(null); removeEvent(o) }}>Ta bort händelsen</button>
           </div>
         </Sheet>
@@ -318,16 +276,6 @@ function groupByDay(list) {
     map.get(key).push(o)
   }
   return [...map.entries()]
-}
-
-function CategoryChips({ value, onChange }) {
-  return (
-    <div className="chips">
-      {CATEGORIES.map((c) => (
-        <button type="button" key={c.id} className={`chip ${value === c.id ? 'on' : ''}`} onClick={() => onChange(value === c.id ? '' : c.id)}>{c.emoji} {c.label}</button>
-      ))}
-    </div>
-  )
 }
 
 // Ändra kategori i efterhand, och spara en regel för liknande poster (t.ex. alla "M1L…")

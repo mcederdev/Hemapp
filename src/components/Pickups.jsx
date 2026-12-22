@@ -6,6 +6,7 @@ import { withUs, isHandover } from '../lib/custody'
 import { MemberTag } from './MemberPicker'
 import Sheet from './Sheet'
 import Fold from './Fold'
+import { useNow } from '../lib/useNow'
 
 // "Juhani är hemma, Magnus vabbar" eller "hämtas 11:00, Magnus vabbar"
 const vabText = (kid, v) => `${v.skip.has('lamna') ? `${kid.name} är hemma` : `${kid.name} hämtas ${v.from}`}${v.names.length ? `, ${v.names.join(' och ')} vabbar` : ' (VAB)'}`
@@ -59,10 +60,13 @@ export default function Pickups(props) {
   const { me, go } = props
   const { t, days, parents, byId, set } = usePlan({ ...props, count: 7 })
   const [pick, setPick] = useState(null)
+  // Tider som redan har passerat frågar vi inte om och varnar inte för
+  const now = useNow()
+  const ahead = (x) => x.at > now
   const soon = days.slice(0, 2)
-  const mine = soon.flatMap(({ d, rows }) => rows.flatMap(({ kid, slots }) => slots.filter((s) => s.both || s.person?.id === me.id && !s.p?.person_name || s.p?.person_id === me.id).map((s) => ({ d, kid, s }))))
-  const warnings = soon.flatMap(({ d, warnings }) => warnings.map((w) => ({ d, w })))
-  const open = days.flatMap(({ d, rows }) => rows.flatMap(({ kid, slots }) => slots.filter((s) => !s.name && !s.p).map((s) => ({ d, kid, s }))))
+  const mine = soon.flatMap(({ d, rows }) => rows.flatMap(({ kid, slots }) => slots.filter((s) => ahead(s) && (s.both || s.person?.id === me.id && !s.p?.person_name || s.p?.person_id === me.id)).map((s) => ({ d, kid, s }))))
+  const warnings = soon.flatMap(({ d, warnings }) => warnings.filter(ahead).map((w) => ({ d, w })))
+  const open = days.flatMap(({ d, rows }) => rows.flatMap(({ kid, slots }) => slots.filter((s) => ahead(s) && !s.name && !s.p).map((s) => ({ d, kid, s }))))
   const openSoon = open.filter((x) => x.d <= addDays(t, 1))
   if (!mine.length && !warnings.length && !open.length) return null
   return (
@@ -93,7 +97,8 @@ export function PickupsPage(props) {
   const p = { ...props, events: events.rows }
   const { t, days, parents, set } = usePlan({ ...p, count: 14 })
   const [pick, setPick] = useState(null)
-  const shown = days.filter((x) => x.rows.length || x.warnings.length)
+  const now = useNow()
+  const shown = days.filter((x) => x.rows.length || x.warnings.some((w) => w.at > now))
   return (
     <section>
       <h2>Lämna och hämta</h2>
@@ -102,7 +107,7 @@ export function PickupsPage(props) {
       {shown.map(({ d, rows, warnings }) => (
         <div key={d} className="card compact pickups"><div className="pk-day">
           <div className="muted small cap"><strong>{dayName(d, t)}</strong></div>
-          {warnings.map((w, i) => <p key={i} className="warn-line">⚠️ {w.text}</p>)}
+          {warnings.filter((w) => w.at > now).map((w, i) => <p key={i} className="warn-line">⚠️ {w.text}</p>)}
           {rows.map(({ kid, slots, vab }) => (
             <div key={kid.id} className="pk-row">
               <MemberTag member={kid} size={24} />

@@ -17,6 +17,10 @@ const writeCache = (k, rows) => { try { localStorage.setItem(k, JSON.stringify(r
 const OUTBOX = 'outbox'
 const readOutbox = () => { try { return JSON.parse(localStorage.getItem(OUTBOX) || '[]') } catch { return [] } }
 const writeOutbox = (q) => { try { localStorage.setItem(OUTBOX, JSON.stringify(q)) } catch { /* */ } }
+// Ändringar som servern sa nej till ligger kvar här tills man försöker igen eller tar bort dem
+const FAILED = 'outbox-failed'
+const readFailed = () => { try { return JSON.parse(localStorage.getItem(FAILED) || '[]') } catch { return [] } }
+const writeFailed = (q) => { try { localStorage.setItem(FAILED, JSON.stringify(q)) } catch { /* */ } }
 const offlineError = (error) => !navigator.onLine || /fetch|network|load failed/i.test(error?.message || '')
 let flushing = false
 export async function flushOutbox() {
@@ -27,10 +31,13 @@ export async function flushOutbox() {
     while (q.length) {
       const m = q[0]
       let res
-      if (m.op === 'insert') res = await supabase.from(m.table).upsert(m.rows)
+      // Nekades raden när den skulle läggas till måste senare ändringar av den vänta med den
+      if (m.op !== 'insert' && readFailed().some((f) => f.op === 'insert' && f.rows.some((r) => r.id === m.id))) res = { error: { message: 'Raden är inte sparad' } }
+      else if (m.op === 'insert') res = await supabase.from(m.table).upsert(m.rows)
       else if (m.op === 'update') res = await supabase.from(m.table).update(m.values).eq('id', m.id)
       else res = await supabase.from(m.table).delete().eq('id', m.id)
       if (res.error && offlineError(res.error)) break
+      if (res.error) writeFailed([...readFailed(), { ...m, error: res.error.message }])
       q = readOutbox().slice(1)
       writeOutbox(q)
     }
@@ -40,6 +47,15 @@ export async function flushOutbox() {
   }
 }
 export const pendingCount = () => readOutbox().length
+export const failedChanges = () => readFailed()
+export function retryFailed() {
+  const again = readFailed().map(({ error, ...m }) => m)
+  writeOutbox([...readOutbox(), ...again])
+  writeFailed([])
+  window.dispatchEvent(new Event('outbox-changed'))
+  return flushOutbox()
+}
+export function dropFailed() { writeFailed([]); window.dispatchEvent(new Event('outbox-changed')) }
 if (typeof window !== 'undefined') {
   window.addEventListener('online', flushOutbox)
   setTimeout(flushOutbox, 3000)

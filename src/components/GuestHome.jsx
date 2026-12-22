@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
 import { expandEvents, timeLabel, dayList } from '../lib/events'
@@ -10,20 +11,21 @@ import Messages from './Messages'
 // Gäst (t.ex. mormor): ser kalendern, middagar, lappar och meddelanden. Kan skriva lappar och meddelanden.
 export default function GuestHome({ guest }) {
   const hid = guest.household_id
-  const households = useTable('households', hid)
-  const members = useTable('members', hid)
+  // Gäster får bara namn och färger, inte hela familjens uppgifter
+  const [family, setFamily] = useState(null)
+  useEffect(() => { supabase.rpc('guest_family').then(({ data }) => { if (data?.household) setFamily(data) }) }, [hid])
   const events = useTable('events', hid)
   const meals = useTable('meal_plan', hid, 'day')
   const custody = useTable('custody', hid)
   const t = today()
-  const own = withInitials(members.rows.filter((m) => m.household_id === hid))
+  const own = withInitials(family?.members || [])
   const byId = Object.fromEntries(own.map((m) => [m.id, m]))
   const from = parseDay(t)
   const to = parseDay(addDays(t, 14))
   const occs = expandEvents(events.rows.filter((e) => e.household_id === hid), from, to)
   const days = Array.from({ length: 14 }, (_, i) => addDays(t, i)).map((d) => ({ d, list: dayList(occs, parseDay(d)) })).filter((x) => x.list.length)
   const nowHM = new Date().toTimeString().slice(0, 5)
-  const h = households.rows[0]
+  const h = family?.household
 
   return (
     <div className="app guest">
