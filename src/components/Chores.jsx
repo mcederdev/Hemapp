@@ -4,11 +4,13 @@ import { useTable } from '../useTable'
 import { COMMON_CHORES } from '../lib/defaults'
 import { repeatLabel, prettyDay, today, addDays, startOfWeek, dayOf } from '../lib/dates'
 import { planDue, planLabel, PLAN_SUGGESTIONS } from '../lib/plans'
+import { offerUndo } from '../lib/undo'
 import { showToday, periodEnd, nextChoreDue, hasNext } from '../lib/choreRules'
 import MemberPicker, { MemberTag } from './MemberPicker'
 import Sheet, { Fab } from './Sheet'
 import SwipeRow, { Check } from './Swipe'
 import Icon from './Icon'
+import LateChores from './LateChores'
 import FamilyStrip, { forFocus } from './FamilyStrip'
 
 const REPEATS = [
@@ -26,18 +28,27 @@ let sharedLink = null
 export const setSharedLink = (id) => { sharedLink = id }
 export const isSharedChore = (c) => !!(c.shared || c.car_id)
 
-export function completeChore(chores, c, doerId) {
-  chores.update(c.id, { done: true, done_at: new Date().toISOString(), done_by: c.assigned_to || doerId || null })
-  if (isSharedChore(c) && sharedLink) supabase.rpc('notify_linked', { link: sharedLink, msg: `har gjort: ${c.title}${c.car_id ? ' 🚗' : ''} ✓`, url: c.car_id ? '/?tab=car' : '/?tab=chores' })
+export async function completeChore(chores, c, doerId) {
+  const shared = isSharedChore(c) && sharedLink
+  let next = null
   // Sysslor med valt datum (och äldre med egen upprepning): nästa gång läggs till direkt, samma veckodag nästa period
   if (c.repeat_unit && (!c.plan_id || c.fixed_day)) {
-    const next = nextChoreDue(c, today())
-    if (next && !hasNext(chores.rows, c, next)) chores.insert({
+    const due = nextChoreDue(c, today())
+    if (due && !hasNext(chores.rows, c, due)) next = chores.insert({
       title: c.title, assigned_to: c.assigned_to, stars: c.stars, plan_id: c.plan_id || null, fixed_day: !!c.fixed_day, shared: !!c.shared, car_id: c.car_id || null,
-      repeat_every: c.repeat_every, repeat_unit: c.repeat_unit, due_date: next
+      repeat_every: c.repeat_every, repeat_unit: c.repeat_unit, due_date: due
     })
   }
+  // Ångra tar också bort nästa omgång, så att den inte ligger dubbelt. Det andra hemmet får notisen först när det är klart.
+  offerUndo(`✓ ${c.title}`, async () => {
+    chores.update(c.id, { done: false, done_at: null, done_by: null })
+    const made = (await next)?.[0]
+    if (made) chores.remove(made.id)
+  }, () => { if (shared) supabase.rpc('notify_linked', { link: sharedLink, msg: `har gjort: ${c.title}${c.car_id ? ' 🚗' : ''} ✓`, url: c.car_id ? '/?tab=car' : '/?tab=chores' }).then(() => {}, () => {}) })
+  return chores.update(c.id, { done: true, done_at: new Date().toISOString(), done_by: c.assigned_to || doerId || null })
 }
+
+export const dropChore = (chores, c) => chores.drop(c.id, `${c.title} är borttagen`)
 
 export { showToday, periodEnd }
 
@@ -46,7 +57,8 @@ export async function createPlan(plans, chores, { title, every, unit, assigned_t
   const t = today()
   const rows = await plans.insert({ title, every, unit, assigned_to, stars, last_added: t })
   const plan = rows?.[0]
-  if (plan) await chores.insert({ title, assigned_to, stars, plan_id: plan.id, due_date: due || planDue({ unit, every }, t), fixed_day: !!due && unit !== 'day', repeat_every: every, repeat_unit: unit })
+  if (!plan) return null
+  return chores.insert({ title, assigned_to, stars, plan_id: plan.id, due_date: due || planDue({ unit, every }, t), fixed_day: !!due && unit !== 'day', repeat_every: every, repeat_unit: unit })
 }
 
 export default function Chores({ householdId, members, people, linked, me, focus: filter, setFocus: setFilter }) {
@@ -103,7 +115,7 @@ export default function Chores({ householdId, members, people, linked, me, focus
   const ChoreRow = ({ c }) => {
     const plan = planById[c.plan_id]
     return (
-      <SwipeRow onCheck={() => complete(c)} onDelete={() => chores.remove(c.id)}>
+      <SwipeRow onCheck={() => complete(c)} onDelete={() => dropChore(chores, c)}>
         <span className="check">
           <Check checked={false} onChange={() => complete(c)} label={`Bocka av ${c.title}`} />
           <span className="tap grow" onClick={() => setEditing(c)}>
@@ -164,6 +176,8 @@ export default function Chores({ householdId, members, people, linked, me, focus
       )}
 
       <FamilyStrip members={members} focus={filter} setFocus={setFilter} counts={overdue} />
+
+      <LateChores chores={chores} rows={mine} byId={byId} />
 
       {groups.map(([label, list]) => (
         <div key={label}>
@@ -251,7 +265,7 @@ function EditChore({ c, chores, members, plan, plans, onClose, onDone }) {
         )}
         <button className="primary">Spara</button>
         <button type="button" onClick={onDone}><Icon name="check" size={16} /> Klar{f.assigned_to ? ` (av ${members.find((m) => m.id === f.assigned_to)?.name})` : ''}</button>
-        <button type="button" className="danger" onClick={() => { chores.remove(c.id); onClose() }}>Ta bort</button>
+        <button type="button" className="danger" onClick={() => { dropChore(chores, c); onClose() }}>Ta bort</button>
       </form>
     </Sheet>
   )
@@ -269,7 +283,7 @@ function Plans({ plans, chores, members, byId }) {
         {plans.rows.map((p) => (
           <li key={p.id}>
             <span className="tap grow" onClick={() => setEdit({ ...p })}>{p.title}<div className="muted small">{planLabel(p)}{p.assigned_to ? ` · ${byId[p.assigned_to]?.name}` : ' · hushållet'}</div></span>
-            <button className="icon-btn" onClick={() => confirm(`Sluta upprepa "${p.title}"?`) && plans.remove(p.id)} aria-label="Ta bort">✕</button>
+            <button className="icon-btn" onClick={() => plans.drop(p.id, `${p.title} upprepas inte längre`)} aria-label="Ta bort">✕</button>
           </li>
         ))}
       </ul>

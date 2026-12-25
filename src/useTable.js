@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabase'
+import { alertError } from './lib/errors'
 import { isTest, TEST_TABLES } from './lib/testmode'
+import { offerUndo } from './lib/undo'
+import { sinceFilter, fetchAll } from './lib/fetchRows'
 
 // Tabeller där delade barns rader från det andra hushållet också ska med.
 // Där sköter databasens behörighetsregler vad vi får se.
-const SHARED = new Set(['events', 'vab_days', 'members', 'custody', 'cars', 'messages', 'custody_exceptions', 'medicines', 'packing_items', 'medicine_takes', 'chores'])
+const SHARED = new Set(['events', 'vab_days', 'members', 'custody', 'cars', 'messages', 'custody_exceptions', 'medicines', 'packing_items', 'medicine_takes', 'chores', 'child_info'])
 // Tabeller utan household_id-kolumn
 const NO_HOUSEHOLD = new Set(['custody_exceptions'])
 
@@ -78,14 +81,21 @@ function storeFor(table, col, val, order, shared) {
 }
 const emit = (s) => { const v = { rows: s.rows, loading: s.loading }; for (const f of s.subs) f(v) }
 const setStoreRows = (s, f) => { s.rows = typeof f === 'function' ? f(s.rows) : f; writeCache(s.ck, s.rows); emit(s) }
+// Rader som väntar på att tas bort (går att ångra i några sekunder). De ska inte dyka upp igen om tabellen hämtas om.
+const leaving = new Map() // id -> { table, row }
+const eachStore = (table, f) => { for (const s of stores.values()) if (s.table === table) f(s) }
 async function loadStore(s) {
   if (!s.val) { s.rows = []; s.loading = false; return emit(s) }
   if (readOutbox().some((m) => m.table === s.table)) { s.loading = false; return emit(s) } // vänta tills offline-ändringarna skickats
-  let q = supabase.from(s.table).select('*')
-  if (!s.shared) q = q.eq(s.col, s.val)
-  const { data, error } = await q.order(s.order, { ascending: true })
+  const { data, error } = await fetchAll(() => {
+    let q = supabase.from(s.table).select('*')
+    if (!s.shared) q = q.eq(s.col, s.val)
+    const since = sinceFilter(s.table)
+    if (since) q = q.or(since)
+    return q.order(s.order, { ascending: true })
+  })
   s.loading = false
-  if (!error) setStoreRows(s, data); else emit(s)
+  if (!error) setStoreRows(s, data.filter((r) => !leaving.has(r.id))); else emit(s)
 }
 // Flera ändringar i rad (t.ex. någon bockar av fem varor) ger bara en ny hämtning
 const soon = (s) => { clearTimeout(s.timer); s.timer = setTimeout(() => loadStore(s), 250) }
@@ -136,10 +146,10 @@ export function useTable(table, householdId, order = 'created_at', where = null)
     const { data, error } = await supabase.from(table).insert(list).select()
     if (error) {
       if (offlineError(error)) return queueInsert(list)
-      alert(error.message)
+      alertError(error)
     }
     load()
-    return data
+    return error ? null : data
   }
   const queueInsert = (list) => {
     const withIds = list.map((v) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...v }))
@@ -147,28 +157,50 @@ export function useTable(table, householdId, order = 'created_at', where = null)
     setRows((r) => [...r, ...withIds])
     return withIds
   }
+  // update och remove svarar true när det gick (eller ligger i kö utan nät), insert ger raderna eller null
   const update = async (id, v0) => {
     // I testläget märks raden som test, utanför testläget blir den riktig igen
     const values = TEST_TABLES.includes(table) ? { ...v0, is_test: isTest() } : v0
     setRows((r) => r.map((x) => (x.id === id ? { ...x, ...values } : x)))
-    if (!navigator.onLine) return queue({ table, op: 'update', id, values })
+    if (!navigator.onLine) { queue({ table, op: 'update', id, values }); return true }
     const { error } = await supabase.from(table).update(values).eq('id', id)
     if (error) {
-      if (offlineError(error)) return queue({ table, op: 'update', id, values })
-      alert(error.message)
+      if (offlineError(error)) { queue({ table, op: 'update', id, values }); return true }
+      alertError(error)
     }
     load()
+    return !error
   }
   const remove = async (id) => {
     setRows((r) => r.filter((x) => x.id !== id))
-    if (!navigator.onLine) return queue({ table, op: 'delete', id })
+    if (!navigator.onLine) { queue({ table, op: 'delete', id }); return true }
     const { error } = await supabase.from(table).delete().eq('id', id)
     if (error) {
-      if (offlineError(error)) return queue({ table, op: 'delete', id })
-      alert(error.message)
+      if (offlineError(error)) { queue({ table, op: 'delete', id }); return true }
+      alertError(error)
     }
     load()
+    return !error
   }
 
-  return { rows, loading, insert, update, remove, reload: load }
+  // Ta bort med Ångra: raden försvinner direkt men skickas till servern först när tiden är slut.
+  // after körs när den verkligen tas bort (t.ex. något som hör till).
+  const drop = (id, text, after = null) => {
+    const row = s.rows.find((r) => r.id === id)
+    if (!row) return
+    leaving.set(id, row)
+    eachStore(table, (x) => setStoreRows(x, (r) => r.filter((y) => y.id !== id)))
+    offerUndo(text, () => {
+      leaving.delete(id)
+      eachStore(table, (x) => loadStore(x))
+      setRows((r) => (r.some((y) => y.id === id) ? r : [...r, row]))
+    }, async (closing) => {
+      if (closing || !navigator.onLine) { queue({ table, op: 'delete', id }); leaving.delete(id); after?.(); return void flushOutbox() }
+      const ok = await remove(id)
+      leaving.delete(id)
+      if (ok) after?.(); else load()
+    })
+  }
+
+  return { rows, loading, insert, update, remove, drop, reload: load }
 }

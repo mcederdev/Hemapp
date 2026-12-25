@@ -54,7 +54,7 @@ export default function Kids({ householdId, members, household, households, memb
   const ringTotal = allToday.length + choresToday.length
   const ringDone = allToday.filter(checkFor).length + choresToday.filter((c) => c.done).length
   const toggleCard = (r) => {
-    if (editing) return confirm(`Ta bort "${r.title}"?`) && routines.remove(r.id)
+    if (editing) return routines.drop(r.id, `${r.title} är borttagen`)
     buzz()
     const c = checkFor(r)
     if (c) checks.remove(c.id)

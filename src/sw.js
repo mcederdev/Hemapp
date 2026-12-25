@@ -26,3 +26,9 @@ self.addEventListener('notificationclick', (event) => {
     return self.clients.openWindow(url)
   })())
 })
+
+// Webbläsaren har bytt ut registreringen: skaffa en ny direkt. Appen sparar den nästa gång den öppnas (checkPush i lib/push.js).
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const key = event.oldSubscription?.options?.applicationServerKey
+  if (key && !event.newSubscription) event.waitUntil(self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch(() => {}))
+})

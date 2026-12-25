@@ -129,13 +129,13 @@ function FoodStats({ householdId, since }) {
   const bought = catalog.rows.filter((i) => i.times_added > 0)
   const items = [...bought].sort((a, b) => (b.times_added || 0) - (a.times_added || 0)).slice(0, 10)
   const dmax = Math.max(1, ...dishes.map((d) => d[1])), imax = Math.max(1, ...items.map((i) => i.times_added || 0))
-  const planned = meals.rows.filter((m) => m.day >= addDays(t, -28) && m.day <= t).length
+  const planned = meals.rows.filter((m) => m.day > addDays(t, -28) && m.day <= t).length
   return (
     <div>
       <FoodSpend householdId={householdId} since={since} />
       <div className="stat-tiles mt">
         <div className="stat-tile"><strong>{dishCount.size}</strong><span>olika rätter i år</span></div>
-        <div className="stat-tile"><strong>{Math.round((planned / 28) * 100)} %</strong><span>planerade middagar (4 v)</span></div>
+        <div className="stat-tile"><strong>{Math.min(100, Math.round((planned / 28) * 100))} %</strong><span>planerade middagar (4 v)</span></div>
         <div className="stat-tile"><strong>{bought.length}</strong><span>varor ni köpt</span></div>
       </div>
       <div className="card mt">
@@ -205,7 +205,7 @@ function FoodSpend({ householdId, since }) {
       {spend.rows.length > 0 && (
         <ul className="list plain mt small">
           {[...spend.rows].reverse().slice(0, 5).map((r) => (
-            <li key={r.id} className="row between"><span className="muted">{r.day.slice(5).replace('-', '/')} {r.store || ''}</span><span className="row">{kr(r.amount)}<button className="icon-btn" onClick={() => confirm('Ta bort kvittot?') && spend.remove(r.id)} aria-label="Ta bort">✕</button></span></li>
+            <li key={r.id} className="row between"><span className="muted">{r.day.slice(5).replace('-', '/')} {r.store || ''}</span><span className="row">{kr(r.amount)}<button className="icon-btn" onClick={() => spend.drop(r.id, 'Kvittot är borttaget')} aria-label="Ta bort">✕</button></span></li>
           ))}
         </ul>
       )}

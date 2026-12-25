@@ -3,7 +3,7 @@ import { supabase } from '../supabase'
 import { bySection } from '../lib/shopping'
 import { useWakeLock } from '../lib/useNow'
 import { buzz } from './Swipe'
-import { checkOff } from '../lib/refill'
+import { checkOff, undoCheck } from '../lib/refill'
 import { useTable } from '../useTable'
 import { today } from '../lib/dates'
 
@@ -22,7 +22,7 @@ export default function ShopMode({ list, items, lists = [], onClose, householdId
   const total = rows.length
   const groups = bySection(left)
 
-  const toggle = (i) => { buzz(); if (i.done) items.update(i.id, { done: false }); else checkOff(items, i, lists, pantry) }
+  const toggle = (i) => { buzz(); if (i.done) undoCheck(items, i, pantry); else checkOff(items, i, lists, pantry) }
   const finish = async () => {
     if (!sent && taken.length > 0) {
       const { error } = await supabase.rpc('notify_household', { msg: `har handlat${list.is_default ? '' : ` (${list.name})`} 🛒`, link: '/?tab=shopping' })

@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../supabase'
+import { errorText } from '../lib/errors'
+import { linkInviteVerdict, isMissingFunction } from '../lib/linkInvite'
 
 export default function Setup({ onDone }) {
   const [name, setName] = useState('')
@@ -17,6 +19,17 @@ export default function Setup({ onDone }) {
       await supabase.auth.signOut()
       return
     }
+    // Delad vårdnad: kolla koden innan hushållet skapas, så att det inte blir ett extra hushåll
+    if (mode === 'link') {
+      const { data: check, error: checkError } = await supabase.rpc('check_link_invite', { code })
+      if (checkError && !isMissingFunction(checkError)) return setMsg(errorText(checkError))
+      const verdict = linkInviteVerdict(check)
+      if (verdict.error) return setMsg(verdict.error)
+      if (verdict.warning && !confirm(verdict.warning)) {
+        setMode('join'); setCode('')
+        return setMsg('Skriv in familjens inbjudningskod. Du får den av någon som redan är med i familjen.')
+      }
+    }
     let { error } = mode === 'guest'
       ? await supabase.rpc('accept_guest_invite', { code, my_name: name })
       : mode === 'join'
@@ -25,14 +38,14 @@ export default function Setup({ onDone }) {
     // Delad vårdnad: eget hushåll som kopplas till det som skickade koden
     if (!error && mode === 'link') {
       const r = await supabase.rpc('accept_link_invite', { code })
-      if (r.error) alert(`Familjen är skapad, men koden fungerade inte (${r.error.message}). Du kan skriva in den igen under Familj → Delad vårdnad.`)
+      if (r.error) alert(`Familjen är skapad, men koden fungerade inte (${errorText(r.error).replace(/\.$/, '')}). Du kan skriva in den igen under Familj → Delad vårdnad.`)
     }
     if (error) {
       if (error.code === '42501') {
         await supabase.auth.signOut()
         return
       }
-      return setMsg(error.message)
+      return setMsg(errorText(error))
     }
     onDone()
   }

@@ -3,8 +3,10 @@ import { useTable } from '../useTable'
 import { suggestWeek, expiringSoon, usesItems } from '../lib/suggest'
 import { COMMON_DISHES, dishList } from '../lib/defaults'
 import { addDays, startOfWeek, today, weekdayName, parseDay } from '../lib/dates'
+import { inkOn } from '../lib/accent'
 import Icon from './Icon'
 import SwipeRow, { buzz } from './Swipe'
+import Hint from './Hint'
 import Sheet, { Fab } from './Sheet'
 import ShopForDishes from './ShopForDishes'
 import { DishEditor, DishView } from './Recipe'
@@ -75,12 +77,12 @@ function WeekCards({ days, t, planFor, all, plan, onPick }) {
           const c = p ? dishColor(cat(p.dish)) : null
           return (
             <button key={d} data-day={d} className={`meal-card ${p ? '' : 'empty'} ${d === t ? 'today' : ''} ${d < t ? 'past' : ''} ${moving === d ? 'moving' : ''} ${moving && moving !== d ? 'target' : ''}`}
-              style={c ? { '--c': c } : undefined}
+              style={c ? { '--c': c, '--ink': inkOn(c) } : undefined}
               onPointerDown={() => down(d)} onPointerUp={up} onPointerLeave={cancel} onPointerCancel={cancel} onClick={() => tap(d)}>
               <span className="mc-day cap">{weekdayName(d, 'short').replace('.', '')} {parseDay(d).getDate()}</span>
               {p ? <span className="mc-dish">{p.dish}</span> : <span className="mc-plus">+<small>Välj</small></span>}
               {p && cat(p.dish) && <span className="mc-cat">{cat(p.dish)}</span>}
-              {p && !moving && <span className="mc-del" role="button" aria-label="Ta bort" onClick={(e) => { e.stopPropagation(); plan.remove(p.id) }}>✕</span>}
+              {p && !moving && <span className="mc-del" role="button" aria-label="Ta bort" onClick={(e) => { e.stopPropagation(); plan.drop(p.id, `${p.dish} är borttagen`) }}>✕</span>}
             </button>
           )
         })}
@@ -213,7 +215,7 @@ function Dishes({ householdId, me, dishes, dishItems, all, household, households
   const unhide = (n) => setHidden(hidden.filter((x) => x.toLowerCase() !== n.toLowerCase()))
   const hiddenCommon = COMMON_DISHES.filter((c) => hidden.some((h) => h.toLowerCase() === c.name.toLowerCase()))
   const drop = (d) => {
-    if (d.own) { if (confirm(`Ta bort ${d.name}?`)) dishes.remove(d.id) } else hide(d.name)
+    if (d.own) { dishes.drop(d.id, `${d.name} är borttagen`) } else hide(d.name)
     setEditing(null)
   }
   const shown = q ? all.filter((d) => d.name.toLowerCase().includes(q.toLowerCase())) : all
@@ -233,7 +235,7 @@ function Dishes({ householdId, me, dishes, dishItems, all, household, households
       )}
       {shopFor && <ShopForDishes householdId={householdId} me={me} dishes={shopFor.dishes} portions={shopFor.portions} onClose={() => setShopFor(null)} />}
       {all.length > 8 && <input className="mb" placeholder="Sök rätt" value={q} onChange={(e) => setQ(e.target.value)} />}
-      <p className="muted small">Tryck på en rätt för att se varor och recept. Svep åt vänster för att ta bort. Plus lägger till en ny rätt, med receptlänk om ni vill.</p>
+      <Hint id="dishes">Tryck på en rätt för att se varor och recept. Svep åt vänster för att ta bort. Plus lägger till en ny rätt, med receptlänk om ni vill.</Hint>
       <ul className="list">
         {shown.map((d) => {
           const row = rowFor(dishItems.rows, d.name)

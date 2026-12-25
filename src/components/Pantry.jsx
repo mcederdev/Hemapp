@@ -6,6 +6,12 @@ import Sheet, { FabMenu } from './Sheet'
 import Scanner from './Scanner'
 import { useBarcodes } from '../useBarcodes'
 import { PANTRY_GROUPS } from '../lib/pantryStaples'
+import { pantryToCheck } from '../lib/suggest'
+import { confirmSaved } from '../lib/motion'
+
+// Varor någon svarat "finns kvar" om: { id: datum }. Sparas i telefonen.
+export const readChecked = () => { try { return JSON.parse(localStorage.getItem('pantryChecked') || '{}') } catch { return {} } }
+const writeChecked = (v) => { try { localStorage.setItem('pantryChecked', JSON.stringify(v)) } catch { /* */ } }
 
 const PLACES = [['skafferi', '🥫 Skafferi'], ['kyl', '🧊 Kyl'], ['frys', '❄️ Frys'], ['kryddor', '🌶️ Kryddor']]
 const blank = () => ({ name: '', place: 'kyl', qty: '', best_before: '' })
@@ -33,6 +39,11 @@ export default function Pantry({ householdId, onOut }) {
   const [note, setNote] = useState('')
   const [info, setInfo] = useState(false)
   const t = today()
+  const [checked, setChecked] = useState(readChecked)
+  const [checking, setChecking] = useState(false)
+  const toCheck = pantryToCheck(pantry.rows, t, checked)
+  const stillHere = (x) => { const v = { ...checked, [x.id]: t }; writeChecked(v); setChecked(v) }
+  const answer = (fn) => { fn(); if (toCheck.length <= 1) { setChecking(false); confirmSaved('Skafferiet är avstämt') } }
   const rows = pantry.rows.filter((x) => place === 'alla' || x.place === place)
     .sort((a, b) => (a.best_before || '9999').localeCompare(b.best_before || '9999') || a.name.localeCompare(b.name))
 
@@ -54,7 +65,8 @@ export default function Pantry({ householdId, onOut }) {
     if (next) { setEdit(null); setNote(`${v.name} är tillagd.`); setScan(true); return }
     setEdit(edit.id || edit.code ? null : { ...blank(), place: edit.place })
   }
-  const out = (x) => { pantry.remove(x.id); if (confirm(`Lägga ${x.name} på Komplettera-listan?`)) onOut(x.name) }
+  // Slut: ligger direkt på Komplettera. Ångra tar tillbaka båda.
+  const out = (x) => pantry.drop(x.id, `${x.name} är slut och läggs på Komplettera`, () => onOut(x.name))
 
   return (
     <div className="mt">
@@ -62,6 +74,17 @@ export default function Pantry({ householdId, onOut }) {
         <button className={`chip ${place === 'alla' ? 'on' : ''}`} onClick={() => setPlace('alla')}>Allt</button>
         {PLACES.map(([v, l]) => <button key={v} className={`chip ${place === v ? 'on' : ''}`} onClick={() => setPlace(v)}>{l}</button>)}
       </div>
+      {toCheck.length > 0 && <button className="wide mt" onClick={() => setChecking(true)}>🥫 Finns de kvar? Kolla av {toCheck.length} {toCheck.length === 1 ? 'vara' : 'varor'}</button>}
+      {checking && toCheck[0] && (
+        <Sheet title="Finns den kvar?" onClose={() => setChecking(false)}>
+          <div className="stack">
+            <p><strong>{toCheck[0].name}</strong>{toCheck[0].qty ? ` · ${toCheck[0].qty}` : ''}<br /><span className="muted small">{PLACES.find((p) => p[0] === toCheck[0].place)?.[1]} · {toCheck[0].best_before ? bestBeforeText(toCheck[0].best_before, t) : `inlagd ${prettyDay(toCheck[0].created_at.slice(0, 10))}`}{toCheck.length > 1 ? ` · ${toCheck.length} kvar att kolla` : ''}</span></p>
+            <button className="primary" onClick={() => answer(() => stillHere(toCheck[0]))}>Finns kvar</button>
+            <button onClick={() => answer(() => out(toCheck[0]))}>Slut, lägg på Komplettera</button>
+            <button onClick={() => answer(() => pantry.drop(toCheck[0].id, `${toCheck[0].name} är borttagen`))}>Slut eller slängd, köp inte ny</button>
+          </div>
+        </Sheet>
+      )}
       {looking && <p className="muted small mt">Letar upp varan…</p>}
       {note && !looking && <p className="muted small mt">{note}</p>}
       {pantry.rows.length === 0 && <p className="muted">Det ni bockar av på inköpslistan hamnar här av sig självt (mat som sparas, inte frukt, dryck eller hygien). Lägg till mer med +, skanna streckkoden eller skriv själv. Då föreslår Mat-sidan middagar som använder det som snart går ut.</p>}
@@ -111,7 +134,7 @@ export default function Pantry({ householdId, onOut }) {
             <button className="primary">{edit.id ? 'Spara' : 'Lägg till'}</button>
             {edit.code && !edit.id && <button type="button" onClick={(e) => save(e, true)}>Lägg till och skanna nästa</button>}
             {!edit.id && !edit.code && <p className="muted small">Formuläret är kvar så att du kan lägga in flera saker i rad.</p>}
-            {edit.id && <button type="button" className="danger" onClick={() => { pantry.remove(edit.id); setEdit(null) }}>Ta bort</button>}
+            {edit.id && <button type="button" className="danger" onClick={() => { pantry.drop(edit.id, `${edit.name} är borttagen`); setEdit(null) }}>Ta bort</button>}
           </form>
         </Sheet>
       )}

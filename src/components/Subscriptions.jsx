@@ -6,6 +6,7 @@ import { MemberTag } from './MemberPicker'
 import Sheet, { Fab } from './Sheet'
 import SwipeRow from './Swipe'
 import { subMonths, perText } from '../lib/repeat'
+import { parseKr, nextRenewal, syncSubBill } from '../lib/bills'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
 const blank = (paidBy) => ({ name: '', amount: '', every_months: 1, renews_on: '', cancel_by: '', paid_by: paidBy, note: '' })
@@ -17,6 +18,7 @@ export const serviceList = (household) => (Array.isArray(household?.sub_services
 
 export default function Subscriptions({ householdId, members, household, households }) {
   const subs = useTable('subscriptions', householdId, 'name')
+  const bills = useTable('bills', householdId)
   const [edit, setEdit] = useState(null)
   const [editServices, setEditServices] = useState(false)
   const services = serviceList(household)
@@ -24,17 +26,34 @@ export default function Subscriptions({ householdId, members, household, househo
   const parents = members.filter((m) => m.role === 'parent' && m.household_id === householdId)
   const byId = Object.fromEntries(members.map((m) => [m.id, m]))
   const t = today()
+  // Kopplingen till räkningarna kom med databasändring 048. Utan den visas inte valet.
+  const canSplit = subs.rows.length > 0 && 'bill_id' in subs.rows[0]
   const monthly = (s) => Number(s.amount) / subMonths(s)
   const total = subs.rows.reduce((a, s) => a + monthly(s), 0)
 
-  const remove = (s) => { if (!confirm(`Ta bort ${s.name}?`)) return false; subs.remove(s.id); return true }
+  // Med i räkningsfördelningen? Då finns en räkning som följer abonnemanget. Äldre månader ändras aldrig.
+  const inSplit = (s) => !!s.bill_id && bills.rows.some((b) => b.id === s.bill_id && !b.ended_month)
+  const remove = (s) => {
+    // Räkningen som hör till slutar först när det inte går att ångra längre
+    const split = inSplit(s)
+    subs.drop(s.id, `${s.name} är borttaget${split ? ', även ur räkningarna' : ''}`, () => { if (split) syncSubBill(bills, s, false, t) })
+    return true
+  }
   const save = async (e) => {
     e.preventDefault()
     if (!edit.name.trim()) return
     const n = Number(edit.every_months) || 1
     // period behålls för äldre versioner av appen: kvartal räknas där som månad
-    const v = { name: edit.name.trim(), amount: Number(String(edit.amount).replace(',', '.')) || 0, every_months: n, period: n === 12 ? 'year' : 'month', renews_on: edit.renews_on || null, cancel_by: edit.cancel_by || null, paid_by: edit.paid_by || null, note: edit.note || null }
-    if (edit.id) await subs.update(edit.id, v); else await subs.insert(v)
+    const v = { name: edit.name.trim(), amount: parseKr(edit.amount) || 0, every_months: n, period: n === 12 ? 'year' : 'month', renews_on: edit.renews_on || null, cancel_by: edit.cancel_by || null, paid_by: edit.paid_by || null, note: edit.note || null }
+    const include = !!edit.split && v.amount > 0
+    if (include && !v.paid_by) return alert('Välj vem som betalar, så att det går att fördela.')
+    const saved = edit.id ? (await subs.update(edit.id, v)) && { ...edit, ...v } : (await subs.insert(v))?.[0]
+    if (!saved) return
+    if (include || saved.bill_id) {
+      const bill_id = await syncSubBill(bills, saved, include, t)
+      if (bill_id === undefined) return
+      if (bill_id !== (saved.bill_id || null)) await subs.update(saved.id, { bill_id })
+    }
     setEdit(null)
   }
 
@@ -50,12 +69,12 @@ export default function Subscriptions({ householdId, members, household, househo
         {[...subs.rows].sort((a, b) => monthly(b) - monthly(a)).map((s) => {
           const cancel = s.cancel_by ? daysUntil(t, s.cancel_by) : null
           return (
-            <SwipeRow key={s.id} className="tap" onDelete={() => remove(s)} onClick={() => setEdit({ ...s, every_months: subMonths(s), amount: String(s.amount), renews_on: s.renews_on || '', cancel_by: s.cancel_by || '', note: s.note || '' })}>
+            <SwipeRow key={s.id} className="tap" onDelete={() => remove(s)} onClick={() => setEdit({ ...s, every_months: subMonths(s), amount: String(s.amount), renews_on: s.renews_on || '', cancel_by: s.cancel_by || '', note: s.note || '', split: inSplit(s) })}>
               <span className="grow">
                 <strong>{s.name}</strong>
                 <div className={`small ${cancel !== null && cancel <= 7 ? 'error' : 'muted'}`}>
-                  {cancel !== null ? (cancel < 0 ? `Skulle sägas upp ${prettyDay(s.cancel_by)}` : `Säg upp senast ${prettyDay(s.cancel_by)}`) : s.renews_on ? `Förnyas ${prettyDay(s.renews_on)}` : ({ 1: 'Per månad', 3: 'Per kvartal', 12: 'Per år' })[subMonths(s)]}
-                  {s.note ? ` · ${s.note}` : ''}
+                  {cancel !== null ? (cancel < 0 ? `Skulle sägas upp ${prettyDay(s.cancel_by)}` : `Säg upp senast ${prettyDay(s.cancel_by)}`) : s.renews_on ? `Förnyas ${prettyDay(nextRenewal(s, t))}` : ({ 1: 'Per månad', 3: 'Per kvartal', 12: 'Per år' })[subMonths(s)]}
+                  {inSplit(s) ? ' · i räkningarna' : ''}{s.note ? ` · ${s.note}` : ''}
                 </div>
               </span>
               <span className="row">{byId[s.paid_by] && <MemberTag member={byId[s.paid_by]} size={22} />}<strong>{kr(s.amount)}</strong>{subMonths(s) > 1 && <span className="muted small">{perText(subMonths(s))}</span>}
@@ -94,6 +113,9 @@ export default function Subscriptions({ householdId, members, household, househo
                 <select value={edit.paid_by || ''} onChange={(e) => setEdit({ ...edit, paid_by: e.target.value || null })}>
                   <option value="">Gemensamt</option>{parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select></label>
+            )}
+            {canSplit && parents.length > 1 && (
+              <label className="row small"><input type="checkbox" checked={!!edit.split} onChange={(e) => setEdit({ ...edit, split: e.target.checked, paid_by: edit.paid_by || (e.target.checked ? parents[0]?.id : null) })} /> Ta med i räkningsfördelningen från den här månaden</label>
             )}
             <div className="row">
               <label className="field"><span className="muted small">Förnyas (valfritt)</span><input type="date" value={edit.renews_on} onChange={(e) => setEdit({ ...edit, renews_on: e.target.value })} /></label>

@@ -8,11 +8,14 @@ import Chores, { setSharedLink } from './components/Chores'
 import Today from './components/Today'
 import Icon from './components/Icon'
 import ErrorBoundary from './components/ErrorBoundary'
-import { SavedPulse, Skeleton } from './components/Feedback'
+import { SavedPulse, Skeleton, UndoToast } from './components/Feedback'
+import { onNewVersion, reloadNow } from './lib/newVersion'
+import { hideFabOnScroll } from './lib/motion'
 import { withInitials } from './components/MemberPicker'
 import { applyAccent } from './lib/accent'
 import { resolveMenu, SHORT, setMenuState, groupMore } from './lib/menu'
 import { linkState } from './lib/authError'
+import { checkPush } from './lib/push'
 import { isTest, setTest, testSince, removeTestData } from './lib/testmode'
 
 // Flikarna laddas först när de öppnas, så att appen startar snabbare
@@ -29,6 +32,9 @@ const Kids = lazy(() => import('./components/Kids'))
 const Kitchen = lazy(() => import('./components/Kitchen'))
 const Vab = lazy(() => import('./components/Vab'))
 const Stats = lazy(() => import('./components/Stats'))
+const SearchSheet = lazy(() => import('./components/SearchSheet'))
+const Review = lazy(() => import('./components/Review'))
+const ChildInfo = lazy(() => import('./components/ChildInfo'))
 const Reminders = lazy(() => import('./components/Reminders'))
 const PickupsPage = lazy(() => import('./components/Pickups').then((m) => ({ default: m.PickupsPage })))
 
@@ -99,6 +105,8 @@ function Home({ me }) {
   })
   const members = useTable('members', me.household_id)
   const households = useTable('households', me.household_id)
+  // Notiserna i den här telefonen: laga registreringen om den försvunnit
+  useEffect(() => { checkPush(me).catch(() => {}) }, [me.id])
   const linked = useLinked(me.household_id)
   setSharedLink(linked.households[0]?.link_id || null)
   const custodyRaw = useTable('custody', me.household_id)
@@ -121,7 +129,8 @@ function Home({ me }) {
   const all = withInitials(named(sorted(members.rows)))
   // Alla personer vi kan behöva visa namn för, även föräldrar i det andra hushållet
   const people = withInitials(named([...sorted(members.rows), ...linked.people.filter((p) => !members.rows.some((m) => m.id === p.id)).map((p) => ({ ...p, role: 'parent', linked: true }))]))
-  const props = { me, householdId: me.household_id, members: all, people, linked, custody: custody.rows, custodyTable: custodyRaw, custodyExc, membersTable: members, household, households, go: pick, guests: guestsT.rows, guestsTable: guestsT,
+  const meNow = members.rows.find((m) => m.id === me.id)
+  const props = { me: meNow ? { ...me, name: meNow.name } : me, householdId: me.household_id, members: all, people, linked, custody: custody.rows, custodyTable: custodyRaw, custodyExc, membersTable: members, household, households, go: pick, guests: guestsT.rows, guestsTable: guestsT,
     focus: all.some((m) => m.id === focus) ? focus : null, setFocus }
   useEffect(() => { applyAccent(household?.theme?.accent) }, [household?.theme?.accent])
   // Menyn enligt egna val (Mer → Anpassa menyn)
@@ -153,6 +162,14 @@ function Home({ me }) {
     </div>
   ) : null
 
+  // En ny version har laddats ner medan appen var öppen
+  const [searching, setSearching] = useState(false)
+  const [newVersion, setNewVersion] = useState(false)
+  useEffect(() => onNewVersion(() => setNewVersion(true)), [])
+  const versionBar = newVersion ? <div className="version-bar" role="status"><span>Ny version finns</span><button onClick={reloadNow}>Ladda om</button></div> : null
+  // Plusknappen göms när man läser neråt och kommer tillbaka när man rullar upp
+  useEffect(() => hideFabOnScroll(), [tab])
+
   // Testläge: det man gör räknas inte i statistiken och kan tas bort när man avslutar. Gäller bara den här telefonen.
   const [test, setTestState] = useState(isTest())
   useEffect(() => { const up = () => setTestState(isTest()); window.addEventListener('testmode-changed', up); return () => window.removeEventListener('testmode-changed', up) }, [])
@@ -164,19 +181,14 @@ function Home({ me }) {
     }
     setTest(false)
   }
-  // Engångsnollning av statistiken (nov 2026): räkna allt från nu och nollställ mest köpta varor
-  useEffect(() => {
-    if (!household || household.stats_from) return
-    households.update(household.id, { stats_from: new Date().toISOString() })
-    supabase.from('item_catalog').update({ times_added: 0 }).eq('household_id', me.household_id).gt('times_added', 0).then(() => {})
-  }, [household?.id, household?.stats_from])
   const testBar = test ? <div className="test-bar"><span>🧪 TESTLÄGE · räknas inte i statistiken</span><button onClick={toggleTest}>Avsluta</button></div> : null
 
-  if (tab === 'kitchen') return <div className={test ? 'testmode' : ''}>{testBar}{failedBar}<Kitchen {...props} onExit={() => pick('today')} /><SavedPulse /></div>
+  if (tab === 'kitchen') return <div className={test ? 'testmode' : ''}>{testBar}{versionBar}{failedBar}<Kitchen {...props} onExit={() => pick('today')} /><SavedPulse /><UndoToast /></div>
 
   return (
     <div className={`app ${household?.theme?.accent ? 'own-accent' : ''} ${test ? 'testmode' : ''}`} data-tab={tab}>
       {testBar}
+      {versionBar}
       {offlineBar || failedBar}
       <main>
         <ErrorBoundary key={tab}>
@@ -184,7 +196,7 @@ function Home({ me }) {
         {tab === 'today' && <Today {...props} />}
         {tab === 'more' && (
           <section>
-            <h2>Mer</h2>
+            <div className="row between"><h2>Mer</h2><button className="search-btn" onClick={() => setSearching(true)} aria-label="Sök i hela appen"><Icon name="search" size={22} /></button></div>
             {groupMore(MORE).map(([name, list]) => (
               <div key={name}>
                 <h4 className="more-group">{name}</h4>
@@ -208,6 +220,8 @@ function Home({ me }) {
         {tab === 'finance' && <Finance {...props} />}
         {tab === 'vab' && <Vab {...props} />}
         {tab === 'stats' && <Stats {...props} />}
+        {tab === 'review' && <Review {...props} />}
+        {tab === 'childinfo' && <ChildInfo {...props} />}
         {tab === 'reminders' && <Reminders {...props} />}
         {tab === 'car' && <Car {...props} />}
         {tab === 'medicine' && <Medicines {...props} />}
@@ -226,7 +240,9 @@ function Home({ me }) {
           </button>
         ))}
       </nav>
+      {searching && <Suspense fallback={null}><SearchSheet {...props} onClose={() => setSearching(false)} /></Suspense>}
       <SavedPulse />
+      <UndoToast />
     </div>
   )
 }

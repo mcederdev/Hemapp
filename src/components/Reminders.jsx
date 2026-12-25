@@ -33,7 +33,7 @@ export function YearlyList({ householdId, carId = null, suggestionList = REMINDE
   const suggestions = suggestionList.filter((s) => !existing.has(s.title.toLowerCase()))
   const done = (r) => {
     if (r.repeat_months > 0) rows.update(r.id, { due_date: advance(r.due_date, r.repeat_months), notified_for: null, notified_by: {} })
-    else if (confirm(`Ta bort "${r.title}"?`)) rows.remove(r.id)
+    else rows.drop(r.id, `${r.title} är klar och borttagen`)
   }
   const fromSuggestion = (s) => {
     let due = s.md ? `${t.slice(0, 4)}-${s.md}` : ''
@@ -97,7 +97,7 @@ export function YearlyList({ householdId, carId = null, suggestionList = REMINDE
               </select></label>
             <input placeholder="Anteckning (t.ex. bokningsnummer)" value={edit.note || ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} />
             <button className="primary">Spara</button>
-            {edit.id && <button type="button" className="danger" onClick={() => { rows.remove(edit.id); setEdit(null) }}>Ta bort</button>}
+            {edit.id && <button type="button" className="danger" onClick={() => { rows.drop(edit.id, `${edit.title} är borttagen`); setEdit(null) }}>Ta bort</button>}
           </form>
         </Sheet>
       )}
@@ -146,7 +146,7 @@ function Birthdays({ householdId }) {
                 {[0, 3, 7, 14, 21, 30].map((d) => <option key={d} value={d}>{d === 0 ? 'Bara på dagen' : `${d} dagar innan och på dagen`}</option>)}
               </select></label>
             <button className="primary">Spara</button>
-            {edit.id && <button type="button" className="danger" onClick={() => { rows.remove(edit.id); setEdit(null) }}>Ta bort</button>}
+            {edit.id && <button type="button" className="danger" onClick={() => { rows.drop(edit.id, `${edit.name} är borttagen`); setEdit(null) }}>Ta bort</button>}
           </form>
         </Sheet>
       )}

@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
+import Hint from './Hint'
 import { supabase } from '../supabase'
+import { alertError, errorText } from '../lib/errors'
 import { ACCENTS, applyAccent } from '../lib/accent'
 import Icon from './Icon'
 import { exportAll } from '../lib/exportTables'
@@ -21,7 +23,7 @@ export function AvatarUpload({ member, householdId, membersTable, size = 40 }) {
       if (error) throw error
       const { data } = supabase.storage.from('avatars').getPublicUrl(path)
       await membersTable.update(member.id, { avatar_url: data.publicUrl })
-    } catch (err) { alert(`Bilden kunde inte laddas upp: ${err.message || err}`) }
+    } catch (err) { alert(`Bilden kunde inte laddas upp: ${errorText(err)}`) }
     setBusy(false)
   }
   return (
@@ -106,18 +108,18 @@ export function Guests({ guests, guestsTable }) {
   const create = async () => {
     setMsg('')
     const { data, error } = await supabase.rpc('create_guest_invite')
-    if (error) setMsg(error.message); else setCode(data)
+    if (error) setMsg(errorText(error)); else setCode(data)
   }
   const remove = async (g) => {
     if (!confirm(`Ta bort ${g.name} som gäst? Hen ser då inte familjen längre.`)) return
     const { error } = await supabase.from('guests').delete().eq('id', g.id)
-    if (error) alert(error.message)
+    if (error) alertError(error)
     guestsTable.reload()
   }
   return (
     <div className="card stack">
       <h3 className="row"><Icon name="users" size={18} /> Gäster</h3>
-      <p className="muted small">Till exempel mormor och morfar. De ser kalendern, middagarna, lapparna och familjens meddelanden, och kan skriva lappar och meddelanden. De ser inte ekonomi, sysslor eller VAB.</p>
+      <Hint id="guests">Till exempel mormor och morfar. De ser kalendern, middagarna, lapparna och familjens meddelanden, och kan skriva lappar och meddelanden. De ser inte ekonomi, sysslor eller VAB.</Hint>
       {guests.length > 0 && (
         <ul className="list">{guests.map((g) => <li key={g.id}><span>👵 {g.name}</span><button className="chip" onClick={() => remove(g)}>Ta bort</button></li>)}</ul>
       )}
@@ -160,7 +162,7 @@ export function ExportData({ householdId, household }) {
   return (
     <div className="card stack">
       <h3>Exportera</h3>
-      <p className="muted small">Ladda ner en kopia av allt ni har lagt in, eller kalendern som .ics-fil som går att öppna i Kalender på iPhone.</p>
+      <Hint id="export">Ladda ner en kopia av allt ni har lagt in, eller kalendern som .ics-fil som går att öppna i Kalender på iPhone.</Hint>
       <div className="row wrap">
         <button onClick={json} disabled={busy}>{busy ? 'Hämtar…' : 'All data (.json)'}</button>
         <button onClick={ics}>Kalendern (.ics)</button>

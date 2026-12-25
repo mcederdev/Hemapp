@@ -24,7 +24,7 @@ describe('Övertid per månad', () => {
     const html = renderToString(createElement(Overtime, { householdId: 'h', me: { id: 'magnus' }, household })).replace(/<!-- -->/g, '')
     expect(html).toContain('OB och övertid per månad')
     expect(html).toContain('2 pass')
-    expect(html).toContain('Fyll i tider för en överliggning')
+    expect(html).toContain('1 överliggning saknar tider')
     expect(html).toContain('Övertid 59 min')
   })
 })

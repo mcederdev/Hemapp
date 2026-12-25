@@ -13,15 +13,29 @@ export const CAR_KINDS = [
 ]
 export const kindOf = (id) => CAR_KINDS.find((k) => k.id === id) || CAR_KINDS[CAR_KINDS.length - 1]
 
+// Ägarens andel i procent en viss dag. share_history = [{ from: 'YYYY-MM-DD', share }] när fördelningen har ändrats,
+// annars gäller owner_share alltid. Dagar före den första raden räknas med den första.
+const shares = (car) => (Array.isArray(car.share_history) ? [...car.share_history].sort((a, b) => a.from.localeCompare(b.from)) : [])
+export function shareOn(car, day) {
+  const list = shares(car)
+  if (!list.length) return Number(car.owner_share)
+  return Number((list.filter((x) => x.from <= day).pop() || list[0]).share)
+}
+// Ny fördelning från och med en dag. Kostnader före den dagen behåller sin gamla andel.
+export function changeShare(car, share, from) {
+  const list = shares(car)
+  const before = list.length ? list.filter((x) => x.from < from) : [{ from: '2000-01-01', share: Number(car.owner_share) }]
+  return [...before, { from, share: Number(share) }]
+}
+
 // Hur mycket det andra hushållet är skyldigt ägarhushållet (negativt = ägaren är skyldig).
 // paid_by_household / from_household null betyder det andra (ej kopplade) hushållet.
 export function carBalance(car, costs, settlements = []) {
-  const share = Number(car.owner_share) / 100
   const byOwner = (h) => h === car.household_id
   let owed = 0
   for (const c of costs) {
     if (!c.shared) continue
-    const a = Number(c.amount)
+    const a = Number(c.amount), share = (c.day ? shareOn(car, c.day) : Number(car.owner_share)) / 100
     owed += byOwner(c.paid_by_household) ? a * (1 - share) : -a * share
   }
   for (const s of settlements) owed += byOwner(s.from_household) ? Number(s.amount) : -Number(s.amount)
@@ -145,7 +159,16 @@ export function carMonths(car, costs, settlements = [], t) {
     if (own.length === g.by.length && own.length) {
       const paid = carBalance(car, [], own)
       g.drift = Math.round((g.net + paid) * 100) / 100
+    } else if (g.settled) {
+      // Reglerad tillsammans med andra månader (eller av en äldre reglering): räkna det som lagts in efter regleringen
+      const covers = g.by.length ? g.by : settlements.filter((s) => !monthsOf(s).length)
+      const at = covers.map((s) => s.created_at || '').sort().pop()
+      g.drift = at ? carBalance(car, g.costs.filter((c) => c.created_at && c.created_at > at)) : 0
     } else g.drift = 0
+    // Kvar att reglera för månaden. En äldre reglering mitt i månaden täcker det som låg före den.
+    const old = settlements.filter((s) => !monthsOf(s).length).sort((a, b) => a.day.localeCompare(b.day)).pop()
+    const open = old ? g.costs.filter((c) => c.day > old.day || (c.created_at && old.created_at && c.created_at > old.created_at)) : g.costs
+    g.left = g.settled ? g.drift : carBalance(car, open)
     return g
   })
 }

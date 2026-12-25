@@ -32,3 +32,9 @@ export function hasNext(rows, c, due) {
   return (rows || []).some((x) => x.id !== c.id && !x.done && x.title === c.title && x.due_date === due &&
     (x.plan_id || null) === (c.plan_id || null) && (x.assigned_to || null) === (c.assigned_to || null))
 }
+
+// Sysslor som legat sena i mer än två veckor, eller ett annat antal dagar (äldst först)
+export function staleChores(rows, t, days = 14) {
+  const limit = addDays(t, -days)
+  return (rows || []).filter((c) => !c.done && c.due_date && c.due_date < limit).sort((a, b) => a.due_date.localeCompare(b.due_date))
+}

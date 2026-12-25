@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { today, addDays, prettyDay, parseDay, iso } from '../lib/dates'
 import { withUs, nextHandover, isHandover, moveHandover } from '../lib/custody'
 import Icon from './Icon'
+import HandoverSheet from './HandoverSheet'
 import Sheet from './Sheet'
 import { useTable } from '../useTable'
 
@@ -13,6 +14,9 @@ export function otherName(c, me, linked) {
   if (c.household_id !== me.household_id) return linked?.households.find((h) => h.household_id === c.household_id)?.name || c.other_label
   return linked?.households.find((h) => h.link_id === c.link_id)?.name || c.other_label
 }
+
+// Hushållet på andra sidan, eller null om hemmen inte är kopplade
+const otherHousehold = (c, me, linked) => (c.household_id !== me.household_id ? c.household_id : linked?.households.find((h) => h.link_id === c.link_id)?.household_id || null)
 
 // Var är barnet nu, och när är nästa byte?
 export function custodyStatus(c, me, linked, date = today(), time = nowHM()) {
@@ -25,10 +29,11 @@ export function custodyStatus(c, me, linked, date = today(), time = nowHM()) {
 const dayWord = (d) => { const t = today(); return d === t ? 'idag' : d === addDays(t, 1) ? 'imorgon' : prettyDay(d) }
 
 // En rad på Idag och köksskärmen: "Juhani är hos oss · byte sön kl 18"
-export function CustodyLine({ custody, members, me, linked, big = false }) {
+export function CustodyLine({ custody, members, me, linked, household, big = false }) {
   const items = useTable('packing_items', me.household_id)
   const [packFor, setPackFor] = useState(null)
   const [moving, setMoving] = useState(null)
+  const [info, setInfo] = useState(null) // { c, kid, s }
   if (!custody?.length) return null
   const packFc = packFor && custody.find((c) => c.child_id === packFor.id)
   return (
@@ -38,6 +43,8 @@ export function CustodyLine({ custody, members, me, linked, big = false }) {
           <PackingList child={packFor} custody={packFc} me={me} linked={linked} items={items} />
         </Sheet>
       )}
+      {info && <HandoverSheet kid={info.kid} household={household || { id: me.household_id }} at={info.s.next} toUs={info.s.nextHere} other={info.s.other} fromHousehold={info.s.here ? me.household_id : otherHousehold(info.c, me, linked)}
+        onPack={() => { setPackFor(info.kid); setInfo(null) }} onClose={() => setInfo(null)} />}
       {moving && <MoveHandover c={moving.c} kid={moving.kid} me={me} linked={linked} onClose={() => setMoving(null)} />}
       {custody.map((c) => {
         const kid = members.find((m) => m.id === c.child_id)
@@ -48,7 +55,8 @@ export function CustodyLine({ custody, members, me, linked, big = false }) {
             <MemberTag member={kid} size={big ? 34 : 26} />
             <span className="grow"><strong>{kid.name}</strong> är {s.here ? 'hos oss' : `hos ${s.other}`}
               <button className="link-inline muted" onClick={() => setMoving({ c, kid })} aria-label="Flytta bytet"> · {s.nextHere ? 'kommer' : 'åker'} {dayWord(s.next.date)} kl {s.next.time} ✎</button></span>
-            <PackChip kid={kid} c={c} me={me} linked={linked} items={items} onClick={() => setPackFor(kid)} />
+            {/* Dagen före och samma dag är sammanfattningen viktigast, då tar den packlistans plats */}
+            {!big && s.next.date <= addDays(today(), 1) ? <button className="chip pack-chip" onClick={() => setInfo({ c, kid, s })}>📋 Inför bytet</button> : <PackChip kid={kid} c={c} me={me} linked={linked} items={items} onClick={() => setPackFor(kid)} />}
           </div>
         )
       })}
@@ -125,11 +133,13 @@ function nextArrival(c, me) {
   return addDays(n.date, c.every_days || 7)
 }
 
-// Nästa gång barnet åker från oss (packlistan gäller det bytet)
-export function nextLeave(c, me, linked) {
-  const s = custodyStatus(c, me, linked)
-  return s.here ? s.next.date : addDays(s.next.date, c.every_days || 7)
+// Nästa gång barnet åker från oss (packlistan gäller det bytet): { date, time }.
+// Är barnet borta nu är det bytet efter nästa, även när lov eller ett flyttat byte ändrar schemat.
+export function nextLeaveAt(c, me, linked, date, time) {
+  const s = custodyStatus(c, me, linked, date, time)
+  return s.here ? s.next : nextHandover(c, s.next.date, s.next.time)
 }
+export const nextLeave = (c, me, linked) => nextLeaveAt(c, me, linked).date
 
 const PACK_SUGGESTIONS = ['Kläder', 'Underkläder & strumpor', 'Pyjamas', 'Tandborste', 'Mediciner', 'Laddare', 'Skolväska & böcker', 'Gympapåse', 'Gosedjur', 'Surfplatta', 'Jacka & mössa', 'Läxor', 'Fritidsgrejer']
 
@@ -137,7 +147,7 @@ const PACK_SUGGESTIONS = ['Kläder', 'Underkläder & strumpor', 'Pyjamas', 'Tand
 export function PackingList({ child, custody, me, linked, items }) {
   const [text, setText] = useState('')
   const [editing, setEditing] = useState(false)
-  const leave = nextLeave(custody, me, linked)
+  const at = nextLeaveAt(custody, me, linked), leave = at.date
   const mine = (i) => i.household_id === me.household_id
   const list = items.rows.filter((i) => i.child_id === child.id && mine(i)).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at))
   // Det som det andra hemmet packade med inför senaste bytet hit
@@ -154,12 +164,12 @@ export function PackingList({ child, custody, me, linked, items }) {
   const suggestions = PACK_SUGGESTIONS.filter((s) => !list.some((i) => i.title.toLowerCase() === s.toLowerCase()))
   return (
     <div className="stack">
-      <p className="muted small">Inför bytet {prettyDay(leave)} kl {String(custody.handover_time).slice(0, 5)} · {packed} av {list.length} packade. Bockarna nollställs av sig själva till nästa byte.</p>
+      <p className="muted small">Inför bytet {prettyDay(leave)} kl {at.time} · {packed} av {list.length} packade. Bockarna nollställs av sig själva till nästa byte.</p>
       <ul className="list">
         {list.map((i) => (
           <li key={i.id} className={i.packed_for === leave ? 'is-done' : ''}>
             <label className="check grow"><input type="checkbox" checked={i.packed_for === leave} onChange={() => toggle(i)} /> <span>{i.title}</span></label>
-            {editing && <button className="icon-btn" onClick={() => items.remove(i.id)} aria-label={`Ta bort ${i.title}`}>✕</button>}
+            {editing && <button className="icon-btn" onClick={() => items.drop(i.id, `${i.title} är borttagen`)} aria-label={`Ta bort ${i.title}`}>✕</button>}
           </li>
         ))}
       </ul>
@@ -232,7 +242,7 @@ function Holidays({ c, me, linked, excTable, kid }) {
         <div key={x.id} className="row between small">
           <span>{x.from_time ? `🔁 ${x.note || 'Flyttat byte'}: ${prettyDay(x.from_date)} kl ${x.from_time} – ${prettyDay(x.to_date)} kl ${x.to_time} ${hereIn(x) ? 'hos er' : `hos ${other}`}`
             : <>🏖️ {prettyDay(x.from_date)}–{prettyDay(x.to_date)}: {hereIn(x) ? 'hos er' : `hos ${other}`}{x.note ? ` · ${x.note}` : ''}</>}</span>
-          <button className="icon-btn" onClick={() => confirm('Ta bort perioden?') && excTable.remove(x.id)} aria-label="Ta bort perioden">✕</button>
+          <button className="icon-btn" onClick={() => excTable.drop(x.id, 'Perioden är borttagen')} aria-label="Ta bort perioden">✕</button>
         </div>
       ))}
       {!form && !moving && <button className="link small" onClick={() => setMoving(true)}>🔁 Flytta nästa byte en gång</button>}

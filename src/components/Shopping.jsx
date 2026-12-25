@@ -10,7 +10,9 @@ import Pantry from './Pantry'
 import Scanner from './Scanner'
 import { useBarcodes } from '../useBarcodes'
 import Icon from './Icon'
-import { checkOff } from '../lib/refill'
+import Hint from './Hint'
+import { checkOff, undoCheck } from '../lib/refill'
+import { offerUndo } from '../lib/undo'
 import { pickSub, shows } from '../lib/menu'
 import { splitTyped, addToItem } from '../lib/qty'
 import { findActive, sectionFor, bySection } from '../lib/shopping'
@@ -22,12 +24,12 @@ export default function Shopping({ householdId, me, members }) {
   const pantry = useTable('pantry_items', householdId, 'best_before')
   const [listId, setListId] = useState(null)
   const [text, setText] = useState('')
-  const [rawView, setView] = useState('list')
+  const [rawView, setView] = useState(() => { try { const v = sessionStorage.getItem('shopView'); sessionStorage.removeItem('shopView'); return v || 'list' } catch { return 'list' } })
   const view = pickSub('shopping', rawView, ['list'], 'list') // list | home | lists
   const [groupBySection, setGroupBySection] = useState(true)
-  const [adding, setAdding] = useState(false)
   const [shopping, setShopping] = useState(false)
   const [editItem, setEditItem] = useState(null) // { id, name, qty }
+  const [cleared, setCleared] = useState([]) // rensade varor som fortfarande går att ångra
   const byId = Object.fromEntries(members.map((m) => [m.id, m]))
 
   const activeLists = lists.rows.filter((l) => !l.archived)
@@ -36,13 +38,14 @@ export default function Shopping({ householdId, me, members }) {
   const refillList = lists.rows.find((l) => l.is_refill)
   // Komplettera-listan skapas en gång om den saknas
   useEffect(() => { if (!lists.loading && lists.rows.length && !refillList) lists.insert({ name: 'Komplettera', is_refill: true }) }, [lists.loading, lists.rows.length, refillList])
-  const tick = (i) => checkOff(items, i, lists.rows, pantry)
+  const tick = (i) => { checkOff(items, i, lists.rows, pantry); offerUndo(`✓ ${i.name}`, () => undoCheck(items, i, pantry)) }
+  const dropItem = (i) => items.drop(i.id, `${i.name} är borttagen`)
   const list = lists.rows.find((l) => l.id === listId) || defaultList
   useEffect(() => { if (!listId && defaultList) setListId(defaultList.id) }, [defaultList, listId])
 
   const inList = items.rows.filter((i) => i.list_id === list?.id)
   const todo = inList.filter((i) => !i.done)
-  const done = inList.filter((i) => i.done)
+  const done = inList.filter((i) => i.done && !cleared.includes(i.id))
   const onList = new Set(todo.map((i) => i.name.toLowerCase()))
 
   const catalogByName = useMemo(() => Object.fromEntries(catalog.rows.map((c) => [c.name.toLowerCase(), c])), [catalog.rows])
@@ -70,7 +73,11 @@ export default function Shopping({ householdId, me, members }) {
     if (n) items.update(editItem.id, { name: n.charAt(0).toUpperCase() + n.slice(1), qty: editItem.qty.trim() || null })
     setEditItem(null)
   }
-  const clearDone = () => done.forEach((i) => items.remove(i.id))
+  const clearDone = () => {
+    const rows = done
+    setCleared(rows.map((i) => i.id))
+    offerUndo(`${rows.length} ${rows.length === 1 ? 'vara är rensad' : 'varor är rensade'}`, () => setCleared([]), () => rows.forEach((i) => items.remove(i.id)))
+  }
 
   // Prio-markerade varor ligger överst och syns på Idag
   const prioFirst = (rows) => [...rows].sort((a, b) => Number(!!b.prio) - Number(!!a.prio))
@@ -99,31 +106,13 @@ export default function Shopping({ householdId, me, members }) {
           {todo.length > 0 && <button className="primary wide shop-now" onClick={() => setShopping(true)}><Icon name="cart" size={18} /> Jag handlar nu</button>}
           <div className="mt" />
           {shopping && <ShopMode list={list} items={items} lists={lists.rows} householdId={householdId} me={me} onClose={() => setShopping(false)} />}
-          <Fab onClick={() => setAdding(true)} label="Lägg till vara" />
-          {adding && (
-            <Sheet title={`Lägg till i ${list.name}`} onClose={() => { setAdding(false); setText('') }}>
-              <form className="row" onSubmit={submit}>
-                <input placeholder="Vara, eller flera: 2 gurkor, mjölk, bröd" value={text} onChange={(e) => setText(e.target.value)} autoFocus />
-                <button className="primary">Lägg till</button>
-              </form>
-              {matches.length > 0 && (
-                <div className="chips mt">{matches.map((m) => <button key={m.id} className="chip" onClick={() => { add(m.name); setText('') }}>+ {m.name}</button>)}</div>
-              )}
-              {!typed && suggestions.length > 0 && (
-                <>
-                  <p className="muted small mt">Brukar ni köpa</p>
-                  <div className="chips">{suggestions.map((c) => <button key={c.id} className="chip" onClick={() => add(c.name)}>+ {c.name}</button>)}</div>
-                </>
-              )}
-              {todo.length > 0 && <p className="muted small mt">På listan: {todo.map((i) => i.name).join(', ')}</p>}
-            </Sheet>
-          )}
+          <AddBar listName={list.name} text={text} setText={setText} onSubmit={submit} matches={matches} suggestions={suggestions} onPick={(n) => { add(n); setText('') }} />
           {groups.map(([section, rows]) => (
             <div key={section || 'all'}>
               {section && <h4 className="day">{section}</h4>}
               <ul className="list">
                 {rows.map((i) => (
-                  <SwipeRow key={i.id} onCheck={() => tick(i)} onDelete={() => items.remove(i.id)} checkLabel="I korgen">
+                  <SwipeRow key={i.id} onCheck={() => tick(i)} onDelete={() => dropItem(i)} checkLabel="I korgen">
                     <span className="check">
                       <Check checked={false} onChange={() => tick(i)} label={`Bocka av ${i.name}`} />
                       <span className={`item-name ${i.prio ? 'prio-name' : ''}`} onClick={(e) => { e.stopPropagation(); setEditItem({ id: i.id, name: i.name, qty: i.qty || '' }) }}>{i.name}</span>
@@ -133,7 +122,7 @@ export default function Shopping({ householdId, me, members }) {
                       <button className={`icon-btn prio-btn ${i.prio ? 'on' : ''}`} onClick={() => items.update(i.id, { prio: !i.prio })}
                         aria-pressed={!!i.prio} aria-label={i.prio ? `Ta bort prio på ${i.name}` : `Prio-markera ${i.name}`}>!</button>
                       <MemberTag member={byId[i.added_by]} size={22} />
-                      <button className="icon-btn del" onClick={() => items.remove(i.id)} aria-label="Ta bort">✕</button>
+                      <button className="icon-btn del" onClick={() => dropItem(i)} aria-label="Ta bort">✕</button>
                     </span>
                   </SwipeRow>
                 ))}
@@ -141,7 +130,7 @@ export default function Shopping({ householdId, me, members }) {
             </div>
           ))}
           {!items.loading && todo.length === 0 && <p className="muted">Listan är tom.</p>}
-          {todo.length > 0 && <p className="muted small">Tryck på en vara för att ändra mängd. Tryck på ! för att prio-markera, prio-varorna syns på Idag.</p>}
+          {todo.length > 0 && <Hint id="shopping">Tryck på en vara för att ändra mängd. Tryck på ! för att prio-markera, prio-varorna syns på Idag.</Hint>}
           {editItem && (
             <Sheet title="Ändra vara" onClose={() => setEditItem(null)}>
               <form className="stack" onSubmit={saveItem}>
@@ -168,9 +157,9 @@ export default function Shopping({ householdId, me, members }) {
               <div className="row between"><h3>I korgen</h3><button className="link" onClick={clearDone}>Rensa</button></div>
               <ul className="list done">
                 {done.map((i) => (
-                  <SwipeRow key={i.id} onDelete={() => items.remove(i.id)}>
+                  <SwipeRow key={i.id} onDelete={() => dropItem(i)}>
                     <span className="check">
-                      <Check checked onChange={() => items.update(i.id, { done: false })} label={`Ångra ${i.name}`} />
+                      <Check checked onChange={() => undoCheck(items, i, pantry)} label={`Ångra ${i.name}`} />
                       <span>{i.name}{i.qty && <span className="muted small"> · {i.qty}</span>}</span>
                     </span>
                   </SwipeRow>
@@ -185,6 +174,23 @@ export default function Shopping({ householdId, me, members }) {
       {view === 'pantry' && <Pantry householdId={householdId} onOut={(n) => add(n, refillList || defaultList)} />}
       {view === 'lists' && <Lists lists={lists} items={items} onOpen={(id) => { setListId(id); setView('list') }} />}
     </section>
+  )
+}
+
+// Skrivrutan ligger alltid framme längst ner, nära tummen. Förslagen visas när man skriver eller står i rutan.
+function AddBar({ listName, text, setText, onSubmit, matches, suggestions, onPick }) {
+  const [focused, setFocused] = useState(false)
+  const chips = text.trim() ? matches : focused ? suggestions.slice(0, 6) : []
+  return (
+    <div className="shop-add">
+      {/* mousedown/pointerdown får inte ta fokus från rutan, annars hoppar tangentbordet */}
+      {chips.length > 0 && <div className="chips" onPointerDown={(e) => e.preventDefault()}>{chips.map((c) => <button key={c.id} type="button" className="chip" onClick={() => onPick(c.name)}>+ {c.name}</button>)}</div>}
+      <form className="row" onSubmit={onSubmit}>
+        <input placeholder={`Lägg till i ${listName}`} aria-label={`Lägg till i ${listName}`} value={text} enterKeyHint="done" autoComplete="off"
+          onChange={(e) => setText(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
+        <button className="primary" disabled={!text.trim()} aria-label="Lägg till"><Icon name="plus" size={22} /></button>
+      </form>
+    </div>
   )
 }
 
@@ -255,8 +261,9 @@ function OutAtHome({ householdId, catalog, items, pantry, add, defaultList }) {
     setSheet(null)
   }
   const removeStaple = async () => {
-    if (!confirm(`Ta bort ${sheet.name} från Slut hemma?`)) return
-    await catalog.update(sheet.id, { is_staple: false })
+    const { id, name } = sheet
+    catalog.update(id, { is_staple: false })
+    offerUndo(`${name} är borta från Slut hemma`, () => catalog.update(id, { is_staple: true }))
     setSheet(null)
   }
 
@@ -341,7 +348,7 @@ function Lists({ lists, items, onOpen }) {
             {!l.is_default && !l.is_refill && (
               <span className="meta">
                 <button className="link" onClick={() => lists.update(l.id, { archived: !l.archived })}>{l.archived ? 'Återställ' : 'Arkivera'}</button>
-                <button className="icon-btn" onClick={() => confirm(`Ta bort ${l.name} och dess varor?`) && lists.remove(l.id)} aria-label="Ta bort">✕</button>
+                <button className="icon-btn" onClick={() => lists.drop(l.id, `${l.name} och dess varor är borttagna`)} aria-label="Ta bort">✕</button>
               </span>
             )}
           </li>

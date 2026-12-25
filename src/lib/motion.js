@@ -33,3 +33,18 @@ export function tapOrigin(maxAge = 800) {
 export function confirmSaved(text = 'Sparat') {
   try { window.dispatchEvent(new CustomEvent('hem:saved', { detail: text })) } catch { /* */ }
 }
+
+// Göm plusknappen när man rullar ner och visa den när man rullar upp. Högst upp på sidan syns den alltid.
+export function hideFabOnScroll() {
+  const b = document.body
+  let last = window.scrollY
+  b.classList.remove('fab-hidden')
+  const on = () => {
+    const y = Math.max(0, window.scrollY), d = y - last
+    if (Math.abs(d) < 8 && y > 40) return
+    last = y
+    b.classList.toggle('fab-hidden', d > 0 && y > 40)
+  }
+  window.addEventListener('scroll', on, { passive: true })
+  return () => { window.removeEventListener('scroll', on); b.classList.remove('fab-hidden') }
+}

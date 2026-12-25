@@ -52,3 +52,20 @@ export function workConflicts(events, parentIds, from, to) {
   const occ = expandEvents(events.filter((e) => parentIds.includes(e.member_id) && e.category === 'jobb' && !e.all_day), pad, to)
   return occ.filter((o) => o.start < to && (o.end || o.start) > from)
 }
+
+// Antal olika dagar. Delar ni en dag är det två rader men en dag.
+export const uniqueDays = (rows) => [...new Set(rows.map((r) => r.day))].sort()
+
+// Uttagna VAB-dagar för ett barn ett år, av de 120 man har per barn och år. Försäkringskassan betalar hel, tre fjärdedels,
+// halv, fjärdedels eller åttondels dag, så del av dag räknas upp till närmaste sådan del (av 8 timmar).
+export const VAB_MAX = 120
+const PARTS = [0.125, 0.25, 0.5, 0.75, 1]
+export const vabPart = (r) => (r.full_day || !Number(r.hours) ? 1 : PARTS.find((p) => Number(r.hours) / 8 <= p) || 1)
+export function vabUsed(rows, childId, year) {
+  const byDay = new Map()
+  for (const r of rows) {
+    if ((r.kind || 'vab') !== 'vab' || r.child_id !== childId || !r.parent_id || r.is_test || !r.day.startsWith(year)) continue
+    byDay.set(r.day, Math.min(1, (byDay.get(r.day) || 0) + vabPart(r)))
+  }
+  return [...byDay.values()].reduce((a, b) => a + b, 0)
+}

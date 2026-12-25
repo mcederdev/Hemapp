@@ -31,6 +31,17 @@ export function parseIcsDate(value, params = '') {
   return { date, allDay: false }
 }
 
+// "P1DT2H30M", "PT45M", "P2W" i millisekunder. Null om det inte går att läsa eller är noll/bakåt.
+export function parseDuration(v) {
+  const m = String(v).trim().match(/^\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i)
+  if (!m) return null
+  const [, w = 0, d = 0, h = 0, mi = 0, s = 0] = m
+  const days = +w * 7 + +d, rest = ((+h * 60 + +mi) * 60 + +s) * 1000
+  return days || rest ? { days, rest } : null
+}
+// Hela dagar läggs på i kalenderdagar, så att det blir rätt när klockan ställs om
+const plusDuration = (start, x) => { const e = new Date(start); e.setDate(e.getDate() + x.days); return new Date(e.getTime() + x.rest) }
+
 export function parseIcs(text) {
   const lines = unfold(text || '').split('\n').map((l) => l.replace(/\s+$/, ''))
   const events = []
@@ -47,7 +58,7 @@ export function parseIcs(text) {
           location: cur.location || null,
           allDay: cur.start.allDay,
           start: cur.start.date,
-          end: cur.end ? cur.end.date : null,
+          end: cur.end ? cur.end.date : cur.duration ? plusDuration(cur.start.date, cur.duration) : null,
           rrule: cur.rrule || null,
           exdates: cur.exdates,
           recurrenceId: cur.recurrenceId || null,
@@ -73,6 +84,7 @@ export function parseIcs(text) {
       case 'UID': cur.uid = value.trim(); break
       case 'DTSTART': cur.start = parseIcsDate(value, params); break
       case 'DTEND': cur.end = parseIcsDate(value, params); break
+      case 'DURATION': cur.duration = parseDuration(value); break
       case 'RRULE': cur.rrule = value.trim(); break
       case 'STATUS': cur.cancelled = /^CANCELLED$/i.test(value.trim()); break
       case 'EXDATE':
@@ -115,4 +127,33 @@ export function staleImported(existing, parsed, memberId) {
   const sources = new Set(single.map((p) => sourceOf(p.uid)))
   return existing.filter((e) => e.ics_uid && !e.rrule && (e.member_id || null) === (memberId || null) && !uids.has(e.ics_uid)
     && sources.has(sourceOf(e.ics_uid)) && new Date(e.starts_at) >= from && new Date(e.starts_at) < to)
+}
+
+// Jämför filen med det som redan finns och räknar ut vad importen skulle göra, utan att spara något.
+// Det som ändrats här i appen (namn, plats, person, påminnelse, kategori) behålls, bara tiderna uppdateras.
+// Heter en händelse något annat i filen än i appen hamnar den i renamed, så att man själv får välja (takeNames).
+export function planImport(parsed0, existing, { householdId, memberId = null, takeNames = false, categoryOf = () => null }) {
+  const parsed = [...new Map(parsed0.map((p) => [p.uid, p])).values()] // samma id två gånger i filen: den sista gäller
+  const byUid = new Map(existing.filter((e) => e.ics_uid && e.household_id === householdId).map((e) => [e.ics_uid, e]))
+  const same = (a, b) => (a ? new Date(a).getTime() : null) === (b ? new Date(b).getTime() : null)
+  const out = { rows: [], added: [], changed: [], unchanged: 0, renamed: [], removed: staleImported(existing.filter((e) => e.household_id === householdId), parsed, memberId) }
+  for (const p of parsed) {
+    const old = byUid.get(p.uid)
+    const v = { all_day: p.allDay, starts_at: p.start.toISOString(), ends_at: p.end ? p.end.toISOString() : null, rrule: p.rrule }
+    const exdates = [...new Set([...(old?.exdates || []).map((d) => new Date(d).toISOString()), ...p.exdates])]
+    if (!old) {
+      const row = { household_id: householdId, ics_uid: p.uid, title: p.title, location: p.location, member_id: memberId, remind_minutes: p.allDay ? 0 : 30, category: categoryOf(p.title) || null, reminded_at: null, ...v, exdates }
+      out.rows.push(row); out.added.push(row)
+      continue
+    }
+    const renamed = old.title !== p.title
+    if (renamed) out.renamed.push({ old: old.title, title: p.title, starts_at: v.starts_at })
+    const moved = !same(old.starts_at, v.starts_at) || !same(old.ends_at, v.ends_at) || !!old.all_day !== p.allDay || (old.rrule || null) !== (p.rrule || null)
+    if (!moved && exdates.length === (old.exdates || []).length && !(renamed && takeNames)) { out.unchanged++; continue }
+    const title = takeNames ? p.title : old.title
+    const row = { household_id: householdId, ics_uid: p.uid, title, location: old.location ?? null, member_id: old.member_id ?? null, remind_minutes: old.remind_minutes ?? 0,
+      category: old.category || categoryOf(title) || null, reminded_at: same(old.starts_at, v.starts_at) ? old.reminded_at ?? null : null, ...v, exdates }
+    out.rows.push(row); out.changed.push({ ...row, was: old })
+  }
+  return out
 }

@@ -15,18 +15,20 @@ export const PAGES = [
   { id: 'medicine', label: 'Medicin', icon: 'pill' },
   { id: 'stats', label: 'Statistik', icon: 'chart' },
   { id: 'reminders', label: 'Påminnelser & födelsedagar', icon: 'bell' },
+  { id: 'review', label: 'Söndagsgenomgång', icon: 'checks' },
+  { id: 'childinfo', label: 'Om barnet', icon: 'heart' },
   { id: 'kitchen', label: 'Köksskärm (iPad)', icon: 'home' },
   { id: 'family', label: 'Familj & inställningar', icon: 'users' }
 ]
 // Kortare namn i bottenmenyn
-export const SHORT = { messages: 'Chatt', finance: 'Ekonomi', kids: 'Barnen', vab: 'VAB', pickups: 'Hämta', medicine: 'Medicin', reminders: 'Påminn', kitchen: 'Kök', family: 'Familj' }
+export const SHORT = { messages: 'Chatt', finance: 'Ekonomi', kids: 'Barnen', vab: 'VAB', pickups: 'Hämta', medicine: 'Medicin', reminders: 'Påminn', kitchen: 'Kök', family: 'Familj', review: 'Planera', childinfo: 'Barnet' }
 export const LOCKED = ['today', 'family']
 // Grupper på Mer-sidan. Sidorna ligger i den ordning man valt, inom sin grupp.
 export const GROUPS = [
   ['Vardag', ['today', 'shopping', 'chores', 'calendar', 'meals']],
-  ['Familjen', ['messages', 'kids', 'pickups', 'medicine', 'vab']],
+  ['Familjen', ['messages', 'kids', 'childinfo', 'pickups', 'medicine', 'vab']],
   ['Pengar och bil', ['finance', 'car']],
-  ['Planering', ['reminders', 'stats']],
+  ['Planering', ['review', 'reminders', 'stats']],
   ['Inställningar', ['family', 'kitchen']]
 ]
 export const groupMore = (pages) => GROUPS.map(([name, ids]) => [name, pages.filter((p) => ids.includes(p.id))]).filter(([, list]) => list.length) // går inte att dölja
