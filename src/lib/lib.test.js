@@ -599,3 +599,19 @@ test('OB och övertid per månad från schemat', () => {
   assert.equal(t['2026-12'].otDay + t['2026-12'].otOther, 240)
   assert.equal(t['2026-12'].ob.toFixed(2), (3 * 123.06).toFixed(2))
 })
+import { shiftOb, isLayover } from './overtime.js'
+test('överliggning: obetald vila ger ingen OB, kvartstid räknas som en fjärdedel', () => {
+  const a = new Date('2026-11-04T19:23'), b = new Date('2026-11-05T11:05')
+  assert.ok(isLayover(a, b))
+  assert.ok(!isLayover(new Date('2026-11-04T22:00'), new Date('2026-11-05T06:00')))
+  // M1L494: slut dag 1 22:34, start dag 2 08:14 → 19:23–22 enkel, 22–22:34 kvalificerad, sen vila
+  assert.deepEqual(shiftOb(a, b, [], { end1: '22:34', start2: '08:14' }), { enkel: 157, kval: 34, storhelg: 0 })
+  // slutar 21:00 → 21–22 kvartstid ger 15 min enkel
+  assert.deepEqual(shiftOb(a, b, [], { end1: '21:00', start2: '08:14' }), { enkel: 112, kval: 0, storhelg: 0 })
+  // utan tider: vila antas 22–06
+  assert.deepEqual(shiftOb(a, b, [], null), { enkel: 157, kval: 0, storhelg: 0 })
+  // fredag: allt är helg, kvartstid 06–08:14 räknas som en fjärdedel
+  assert.equal(shiftOb(new Date('2026-11-27T19:23'), new Date('2026-11-28T11:10'), [], { end1: '22:34', start2: '08:14' }).kval, 191 + 134 / 4 + 176)
+  const t = monthlyTotals([{ title: 'M1L494', start: a, end: b }], [], {}, 15, {})
+  assert.deepEqual([...t['2026-11'].missing], ['M1L494'])
+})
