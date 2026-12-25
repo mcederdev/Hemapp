@@ -524,3 +524,100 @@ test('kryddor får egen plats', () => {
   assert.equal(pantryPlace({ name: 'Pasta' }).place, 'skafferi')
   assert.equal(placeFromCategories(['en:groceries', 'en:spices']), 'kryddor')
 })
+
+import { carMonths, settleNote, monthsOf } from './car.js'
+test('bil: kostnader per månad och reglerade månader', () => {
+  const car = { household_id: 'A', owner_share: 50 }
+  const costs = [
+    { day: '2026-11-03', amount: 1000, shared: true, paid_by_household: 'A' },
+    { day: '2026-11-20', amount: 500, shared: false, paid_by_household: 'B' },
+    { day: '2026-12-02', amount: 400, shared: true, paid_by_household: 'B' },
+    { day: '2027-01-10', amount: 999, shared: true, paid_by_household: 'A' } // framtida: inte med
+  ]
+  let m = carMonths(car, costs, [], '2026-12-25')
+  assert.deepEqual(m.map((g) => g.ym), ['2026-12', '2026-11'])
+  assert.equal(m[1].total, 1500)
+  assert.equal(m[1].net, 500)
+  assert.equal(m[0].net, -200)
+  assert.equal(m.some((g) => g.settled), false)
+  // November regleras för sig
+  const nov = { day: '2026-12-25', amount: 500, from_household: 'B', note: settleNote(['2026-11']) }
+  assert.deepEqual(monthsOf(nov), ['2026-11'])
+  m = carMonths(car, costs, [nov], '2026-12-25')
+  assert.equal(m[1].settled, true)
+  assert.equal(m[1].drift, 0)
+  assert.equal(m[1].settlements.length, 1)
+  assert.equal(m[0].settled, false)
+  // Ny kostnad i november efter regleringen syns som rest
+  m = carMonths(car, [...costs, { day: '2026-11-25', amount: 200, shared: true, paid_by_household: 'A' }], [nov], '2026-12-25')
+  assert.equal(m[1].drift, 100)
+  // Gammal reglering utan månader täcker allt före den
+  m = carMonths(car, costs, [{ day: '2026-11-30', amount: 500, from_household: 'B', note: 'Reglerat' }], '2026-12-25')
+  assert.equal(m[1].settled, true)
+  assert.equal(m[0].settled, false)
+})
+import { obKind, splitOb, obPay } from './overtime.js'
+test('OB och storhelg enligt § 10', () => {
+  const k = (s) => obKind(new Date(s))
+  // vanlig tisdag: enkel 19–22, kvalificerad 22–06
+  assert.deepEqual([k('2026-11-10T18:59'), k('2026-11-10T19:00'), k('2026-11-10T22:00'), k('2026-11-11T05:59'), k('2026-11-11T06:00')], [null, 'enkel', 'kval', 'kval', null])
+  // helg fre 19 – mån 07
+  assert.deepEqual([k('2026-11-13T18:59'), k('2026-11-13T19:00'), k('2026-11-15T12:00'), k('2026-11-16T06:59'), k('2026-11-16T07:00')], [null, 'kval', 'kval', 'kval', null])
+  // jul: 23 dec kl 19 – första vardagen efter (mån 28 dec) kl 07
+  assert.deepEqual([k('2026-12-23T18:59'), k('2026-12-23T19:00'), k('2026-12-28T06:59'), k('2026-12-28T07:00')], [null, 'storhelg', 'storhelg', null])
+  // nyår: 30 dec kl 19 – mån 4 jan 2027 kl 07
+  assert.deepEqual([k('2026-12-30T19:00'), k('2027-01-01T12:00'), k('2027-01-04T06:59'), k('2027-01-04T07:00')], ['storhelg', 'storhelg', 'storhelg', null])
+  // påsk 2026: skärtorsdag 2 apr kl 19 – tis 7 apr kl 07
+  assert.deepEqual([k('2026-04-02T18:59'), k('2026-04-02T19:00'), k('2026-04-07T06:59'), k('2026-04-07T07:00')], [null, 'storhelg', 'storhelg', null])
+  // midsommar, pingst, nationaldagen
+  assert.equal(k('2026-06-18T19:00'), 'storhelg'); assert.equal(k('2026-06-22T07:00'), null)
+  assert.equal(k('2026-05-22T19:00'), 'storhelg'); assert.equal(k('2026-06-06T10:00'), 'storhelg')
+  // trettondagen 2027 (ons): 5 jan kl 19 – tor 7 jan kl 07 kvalificerad
+  assert.deepEqual([k('2027-01-05T19:00'), k('2027-01-06T12:00'), k('2027-01-07T07:00')], ['kval', 'kval', null])
+  // klämdag: mån 5 jan 2026 mellan söndag och trettondagen
+  assert.equal(k('2026-01-05T10:00'), 'kval')
+  const sp = splitOb(new Date('2026-11-10T14:00'), new Date('2026-11-10T23:00'))
+  assert.deepEqual(sp, { enkel: 180, kval: 60, storhelg: 0 })
+  assert.equal(obPay(sp).toFixed(2), (3 * 24.54 + 54.76).toFixed(2))
+})
+import { monthlyTotals } from './overtime.js'
+test('OB och övertid per månad från schemat', () => {
+  const shifts = [
+    { start: new Date('2026-11-10T14:00'), end: new Date('2026-11-10T23:00') }, // 3 h enkel + 1 h kval
+    { start: new Date('2026-12-23T14:00'), end: new Date('2026-12-23T22:00') }, // 3 h storhelg
+    { start: new Date('2026-12-29T18:00'), end: new Date('2026-12-29T22:00') }, // extrapass, ligger som övertid
+  ]
+  const overtime = [
+    { starts_at: '2026-11-10T23:00', ends_at: '2026-11-11T00:30' },
+    { starts_at: '2026-12-29T18:00', ends_at: '2026-12-29T22:00' },
+  ]
+  const t = monthlyTotals(shifts, overtime, { salary: 43670 })
+  assert.deepEqual([t['2026-11'].enkel, t['2026-11'].kval, t['2026-11'].storhelg], [180, 60, 0])
+  assert.equal(t['2026-11'].otOther, 90)
+  // extrapasset ger bara övertid, ingen OB
+  assert.deepEqual([t['2026-12'].enkel, t['2026-12'].kval, t['2026-12'].storhelg, t['2026-12'].shifts], [0, 0, 180, 2])
+  assert.equal(t['2026-12'].otDay + t['2026-12'].otOther, 240)
+  assert.equal(t['2026-12'].ob.toFixed(2), (3 * 123.06).toFixed(2))
+})
+import { shiftOb, isLayover } from './overtime.js'
+test('överliggning: obetald vila och kvartstid ger ingen OB', () => {
+  const a = new Date('2026-11-04T19:23'), b = new Date('2026-11-05T11:05')
+  assert.ok(isLayover(a, b))
+  assert.ok(!isLayover(new Date('2026-11-04T22:00'), new Date('2026-11-05T06:00')))
+  // M1L494: slut dag 1 22:34, start dag 2 08:14 → 19:23–22 enkel, 22–22:34 kvalificerad, sen vila
+  assert.deepEqual(shiftOb(a, b, [], { end1: '22:34', start2: '08:14' }), { enkel: 157, kval: 34, storhelg: 0 })
+  // slutar 21:00 → 21–22 kvartstid ger ingen OB
+  assert.deepEqual(shiftOb(a, b, [], { end1: '21:00', start2: '08:14' }), { enkel: 97, kval: 0, storhelg: 0 })
+  // slut 00:00 = midnatt efter dag 1: 19:23–22 enkel, 22–24 kvalificerad
+  assert.deepEqual(shiftOb(a, b, [], { end1: '00:00', start2: '08:56' }), { enkel: 157, kval: 120, storhelg: 0 })
+  // utan tider: vila antas 22–06
+  assert.deepEqual(shiftOb(a, b, [], null), { enkel: 157, kval: 0, storhelg: 0 })
+  // fredag: 19:23–22:34 och 08:14–11:10 kvalificerad, kvartstid 06–08:14 ger ingen OB (som lönespecen)
+  assert.equal(shiftOb(new Date('2026-11-27T19:23'), new Date('2026-11-28T11:10'), [], { end1: '22:34', start2: '08:14' }).kval, 191 + 176)
+  const t = monthlyTotals([{ title: 'M1L494', start: a, end: b }], [], {}, 15, {})
+  assert.deepEqual([...t['2026-11'].missing], ['M1L494'])
+  // tider gäller bara sin månad
+  const t2 = monthlyTotals([{ title: 'M1L494', start: a, end: b }, { title: 'M1L494', start: new Date('2026-12-02T19:23'), end: new Date('2026-12-03T11:05') }], [], {}, 15, { '2026-11 M1L494': { end1: '22:34', start2: '08:14' } })
+  assert.equal(t2['2026-11'].missing, undefined)
+  assert.deepEqual([...t2['2026-12'].missing], ['M1L494'])
+})

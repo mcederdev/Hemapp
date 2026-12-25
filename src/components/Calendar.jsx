@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
-import { parseIcs } from '../lib/ics'
+import { parseIcs, staleImported } from '../lib/ics'
 import { expandEvents, dayList } from '../lib/events'
 import { iso, today, parseDay, startOfWeek, addDays } from '../lib/dates'
 import MemberPicker from './MemberPicker'
@@ -80,7 +80,14 @@ export default function Calendar({ householdId, members, people, me, go, househo
       for (const [c, uids] of Object.entries(byCat)) await supabase.from('events').update({ category: c }).eq('household_id', householdId).in('ics_uid', uids).is('category', null)
     }
     const recurring = rows.filter((r) => r.rrule).length
-    setMsg(error ? error.message : `Importerade ${rows.length} händelser${recurring ? `, varav ${recurring} återkommande` : ''}.`)
+    // Pass som importerats tidigare för samma person men inte finns i nya filen (t.ex. en bytt tur)
+    const gone = error ? [] : staleImported(events.rows, parsed, importMember)
+    let removed = 0
+    if (gone.length && confirm(`${gone.length} ${gone.length === 1 ? 'händelse' : 'händelser'} från en tidigare import finns inte längre i filen:\n\n${gone.slice(0, 8).map((g) => `${new Date(g.starts_at).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' })} ${g.title}`).join('\n')}${gone.length > 8 ? '\n…' : ''}\n\nTa bort dem? Övertid du fyllt i sparas ändå.`)) {
+      const { error: e2 } = await supabase.from('events').delete().in('id', gone.map((g) => g.id))
+      if (!e2) removed = gone.length
+    }
+    setMsg(error ? error.message : `Importerade ${rows.length} händelser${recurring ? `, varav ${recurring} återkommande` : ''}${removed ? `, tog bort ${removed} som ändrats` : ''}.`)
     fileRef.current.value = ''
     events.reload()
   }

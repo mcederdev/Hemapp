@@ -117,12 +117,17 @@ Senast uppdaterad: 2026-12-23 (felen 72–83 från genomgången rättade).
 - ✅ Att göra (tvätta, boka service m.m.), delas mellan hemmen. Datum och Att göra ihopslagna
 - ✅ Bilfakta efter regnummer (Toyota Yaris inläst), automatisk besiktning, skatt och däckbyte
 - ✅ Skatten som kostnad, vy för kommande kostnader
+- 🟡 Kostnaderna sorterade per månad, varje månad fälls ut, "Markera reglerad" per månad med ✓ Reglerad-märke (PR, ej mergad)
 
 ### Ekonomi
 - ✅ Fasta och engångsräkningar, historik
 - ✅ Alla kostnader kan vara återkommande månad/kvartal/år och tas bort
 - ✅ Abonnemang med redigerbar lista med tjänster
 - ✅ Övertid: minuter på jobbpass, faktisk sluttid visas, kollektivavtalets uträkning (lön 43 670 kr), under 15 min ersätts alltid, påminnelse näst sista dagen i månaden
+- ✅ OB och storhelgstillägg (2026-12-25, PR #24): kalkylator under Ekonomi → Övertid + OB för schemalagt jobbpass i kalendern. Övertid ger aldrig OB.
+- ✅ OB och övertid per månad från schemat (2026-12-25, PR #25): jobbpass i kalendern räknas automatiskt, enkel/kvalificerad/storhelg och övertid per månad.
+- ✅ Överliggningar i OB (2026-12-25, PR #26): turregister, obetald vila ger ingen OB, kvartstid ¼. Migration 047 körd.
+- 🟡 Turtider per månad (2026-12-25): turlistan ändras varje månad, så tider sparas per månad och tur. Väntar på merge.
 
 ### Medicin
 - ✅ Per person, doser med klockslag, flaska/ask/doser (nässpray)

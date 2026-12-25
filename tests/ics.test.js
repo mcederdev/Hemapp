@@ -1,7 +1,7 @@
 // Kalenderimport (.ics) och återkommande händelser (RRULE).
 // Testerna körs i svensk tid (Europe/Stockholm, se vitest.config.js).
 import { describe, it, expect } from 'vitest'
-import { parseIcs, parseIcsDate } from '../src/lib/ics.js'
+import { parseIcs, parseIcsDate, staleImported } from '../src/lib/ics.js'
 import { occurrences, parseRrule, simpleRrule } from '../src/lib/rrule.js'
 
 const cal = (...events) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.flat(), 'END:VCALENDAR'].join('\r\n')
@@ -232,5 +232,21 @@ describe('återkommande händelser (RRULE)', () => {
     // Loopen stannar efter 5000 varv, alltså cirka 13,7 år för dagliga händelser
     const r = occurrences(local(2010, 1, 1, 8), 'FREQ=DAILY', local(2026, 11, 10), local(2026, 11, 11))
     expect(days(r)).toEqual(['2026-11-10'])
+  })
+})
+
+describe('ny import för samma månad', () => {
+  const existing = [
+    { id: 'a', member_id: 'm', ics_uid: '1001008723_895825226020261127T192300', title: 'M1L494', starts_at: '2026-11-27T18:23:00Z' },
+    { id: 'b', member_id: 'm', ics_uid: '1001008723_904651867820261129T112600', title: 'M1L536', starts_at: '2026-11-29T10:26:00Z' },
+    { id: 'c', member_id: 'm', ics_uid: 'x@skolan', title: 'Skola', starts_at: '2026-11-28T08:00:00Z' },
+    { id: 'd', member_id: 'annan', ics_uid: '1001008723_1', title: 'M1L1', starts_at: '2026-11-28T08:00:00Z' },
+    { id: 'e', member_id: 'm', ics_uid: '1001008723_2', title: 'M1L2', starts_at: '2026-12-05T08:00:00Z' },
+  ]
+  it('hittar bara bytta turer: samma person och källa, inom filens datum', () => {
+    const parsed = parseIcs(cal(
+      ev('UID:1001008723_895825226020261127T192300', 'SUMMARY:M1L494', 'DTSTART:20261127T182300Z', 'DTEND:20261128T101000Z'),
+      ev('UID:1001008723_777720261129T143700', 'SUMMARY:M1L490', 'DTSTART:20261129T133700Z', 'DTEND:20261129T205400Z')))
+    expect(staleImported(existing, parsed, 'm').map((e) => e.id)).toEqual(['b'])
   })
 })

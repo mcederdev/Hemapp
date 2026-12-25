@@ -4,7 +4,8 @@ import { useTable } from '../useTable'
 import { today, prettyDay } from '../lib/dates'
 import { CAR_REMINDERS } from '../lib/yearly'
 import { swishUrl } from '../lib/swish'
-import { carBalance, CAR_KINDS, kindOf, carPlan, taxMonths, inspectionDue, remindersToChores, taxPayments, upcomingCosts } from '../lib/car'
+import { carBalance, CAR_KINDS, kindOf, carPlan, taxMonths, inspectionDue, remindersToChores, taxPayments, upcomingCosts, carMonths, monthsOf, settleNote } from '../lib/car'
+import { confirmSaved } from '../lib/motion'
 import { custodyStatus } from './Custody'
 import Sheet, { Fab } from './Sheet'
 import Icon from './Icon'
@@ -14,6 +15,41 @@ import { REPEATS, repeatText, dueDays } from '../lib/repeat'
 import { pickSub, shows } from '../lib/menu'
 
 const kr = (n) => `${Math.round(n).toLocaleString('sv-SE')} kr`
+const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); const n = new Date(y, m - 1, 1).toLocaleDateString('sv-SE', { month: 'long' }); return y === new Date().getFullYear() ? n : `${n} ${y}` }
+
+// En månad med bilkostnader som fälls ut på plats. Rubriken visar summan och om månaden är reglerad.
+function CarMonth({ g, open, onToggle, isOwner, otherName, onSettle, onUnsettle, children }) {
+  const net = g.net * (isOwner ? 1 : -1)
+  const title = monthName(g.ym)
+  const owes = Math.abs(net) < 1 ? 'Inget att dela den här månaden' : net > 0 ? `${otherName} ska betala er ${kr(net)}` : `Ni ska betala ${otherName} ${kr(-net)}`
+  const drift = g.drift * (isOwner ? 1 : -1)
+  return (
+    <div className={`car-month ${open ? 'open' : ''} ${g.settled ? 'settled' : ''}`}>
+      <button className="car-month-head" onClick={onToggle} aria-expanded={open}>
+        <span className="chev" aria-hidden>›</span>
+        <span className="grow">
+          <strong className="cap">{title}</strong>
+          <span className="muted small"> · {g.costs.length} {g.costs.length === 1 ? 'kostnad' : 'kostnader'}</span>
+        </span>
+        {g.settled && <span key="ok" className="settled-tag">✓ Reglerad</span>}
+        <strong>{kr(g.total)}</strong>
+      </button>
+      <div className="car-month-body" inert={!open}>
+        <div>
+          <ul className="list flush">{children}</ul>
+          {g.costs.length > 0 && (
+            <div className="car-month-foot row between">
+              <span className="muted small">{g.settled ? (Math.abs(drift) >= 1 ? `Reglerad, men det som lagts till sedan gör att ${drift > 0 ? `${otherName} ska betala er ${kr(drift)}` : `ni ska betala ${otherName} ${kr(-drift)}`} till` : `Reglerad · ${owes}`) : owes}</span>
+              {g.settled
+                ? <button className="link small" onClick={onUnsettle}>Ångra</button>
+                : <button className="small" onClick={onSettle}>Markera reglerad</button>}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 // Bilen: kostnader, vem som betalat, delning mellan hushållen och bilens påminnelser
 export default function Car({ householdId, me, members, people, linked, custody }) {
@@ -115,7 +151,6 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
   const [form, setForm] = useState(null)
   const [rawView, setView] = useState('costs')
   const view = pickSub('car', rawView, ['year'])
-  const [showAll, setShowAll] = useState(false)
   const [future, setFuture] = useState(false)
   const t = today()
   const year = t.slice(0, 4)
@@ -128,6 +163,11 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
   const paidByUs = (c) => (c.paid_by_household ? c.paid_by_household === householdId : !isOwner)
   // Positivt: det andra hushållet är skyldigt oss
   const balance = carBalance(car, costs.rows, settlements.rows) * (isOwner ? 1 : -1)
+  const months = carMonths(car, costs.rows, settlements.rows, today())
+  // Senaste månaden är utfälld från början, resten fälls ut med ett tryck
+  const [opened, setOpened] = useState({})
+  const isOpen = (ym) => opened[ym] ?? ym === months[0]?.ym
+  const toggle = (ym) => setOpened((o) => ({ ...o, [ym]: !isOpen(ym) }))
 
   const kid = members.find((m) => m.id === car.follows_child)
   const chores = useTable('chores', householdId)
@@ -207,11 +247,27 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
   }
   const settle = async () => {
     if (!confirm(balance > 0 ? `Har ${otherName} betalat ${kr(balance)} till er?` : `Har ni betalat ${kr(-balance)} till ${otherName}?`)) return
-    await settlements.insert({ day: t, amount: Math.abs(balance), from_household: balance > 0 ? otherId : householdId, note: 'Reglerat' })
+    const open = months.filter((g) => !g.settled && g.costs.length).map((g) => g.ym)
+    await settlements.insert({ day: t, amount: Math.abs(balance), from_household: balance > 0 ? otherId : householdId, note: open.length ? settleNote(open) : 'Reglerat' })
+    confirmSaved('Reglerat')
+  }
+  // En månad i taget: lägger in månadens skillnad som en reglering märkt med månaden
+  const settleMonth = async (g) => {
+    const net = g.net * (isOwner ? 1 : -1) // positivt: andra hushållet är skyldigt oss för månaden
+    const name = monthName(g.ym)
+    const ask = Math.abs(net) < 1 ? `Markera ${name} som reglerad?` : net > 0 ? `Har ${otherName} betalat ${kr(net)} för ${name}?` : `Har ni betalat ${kr(-net)} till ${otherName} för ${name}?`
+    if (!confirm(ask)) return
+    await settlements.insert({ day: t, amount: Math.round(Math.abs(net) * 100) / 100, from_household: net > 0 ? otherId : householdId, note: settleNote([g.ym]) })
+    confirmSaved(`${name[0].toUpperCase()}${name.slice(1)} reglerad`)
+  }
+  const unsettleMonth = async (g) => {
+    if (!g.by.length) return alert('Den här månaden räknas som reglerad av en äldre reglering. Ta bort den under månaden där den ligger om den blev fel.')
+    const others = [...new Set(g.by.flatMap(monthsOf))].filter((m) => m !== g.ym)
+    if (!confirm(others.length ? `Ångra regleringen? Den gällde också ${others.map(monthName).join(', ')}.` : `Ångra att ${monthName(g.ym)} är reglerad?`)) return
+    for (const s of g.by) await settlements.remove(s.id)
   }
 
   const list = costs.rows.filter((c) => c.day <= t).sort((a, b) => b.day.localeCompare(a.day) || b.created_at.localeCompare(a.created_at))
-  const shown = showAll ? list : list.slice(0, 15)
   const thisYear = costs.rows.filter((c) => c.day.startsWith(year))
   const byKind = CAR_KINDS.map((k) => ({ k, sum: thisYear.filter((c) => c.kind === k.id).reduce((s, c) => s + Number(c.amount), 0) })).filter((x) => x.sum > 0)
   const total = byKind.reduce((s, x) => s + x.sum, 0)
@@ -289,30 +345,32 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
       })()}
       {view === 'costs' && !future && (
         <>
-          {list.length === 0 && <p className="muted">Inga kostnader än. Tryck på + eller en knapp ovan.</p>}
-          <ul className="list">
-            {shown.map((c) => {
-              const k = kindOf(c.kind)
-              return (
-                <SwipeRow key={c.id} className="tap" onDelete={() => removeCost(c)} onClick={() => openCost(c)}>
-                  <span className="row grow">
-                    <span className="big-emoji">{k.emoji}</span>
-                    <span>{k.label}{c.note && <span className="muted"> · {c.note}</span>}
-                      <div className="muted small">{prettyDay(c.day)} · {paidByUs(c) ? `ni betalade${c.paid_by_name ? ` (${c.paid_by_name})` : ''}` : `${otherName} betalade`}{c.shared ? ' · delas' : ''}{c.every_months ? ` · 🔁 ${repeatText(c.every_months)}` : ''}</div></span>
-                  </span>
-                  <span className="meta">
-                    <strong>{kr(c.amount)}</strong>
-                    <button className="icon-btn del" onClick={(e) => { e.stopPropagation(); removeCost(c) }} aria-label="Ta bort">✕</button>
-                  </span>
-                </SwipeRow>
-              )
-            })}
-            {settlements.rows.map((s) => (
-              <li key={s.id} className="muted small"><span>🤝 {prettyDay(s.day)}: {(s.from_household ? s.from_household === householdId : !isOwner) ? 'ni betalade' : `${otherName} betalade`} {kr(s.amount)}</span>
-                <button className="icon-btn" onClick={() => confirm('Ta bort regleringen?') && settlements.remove(s.id)} aria-label="Ta bort">✕</button></li>
-            ))}
-          </ul>
-          {list.length > 15 && !showAll && <button className="link" onClick={() => setShowAll(true)}>Visa alla {list.length}</button>}
+          {months.length === 0 && <p className="muted">Inga kostnader än. Tryck på + eller en knapp ovan.</p>}
+          {months.map((g) => (
+            <CarMonth key={g.ym} g={g} open={isOpen(g.ym)} onToggle={() => toggle(g.ym)} isOwner={isOwner} otherName={otherName}
+              onSettle={() => settleMonth(g)} onUnsettle={() => unsettleMonth(g)}>
+              {g.costs.map((c) => {
+                const k = kindOf(c.kind)
+                return (
+                  <SwipeRow key={c.id} className="tap" onDelete={() => removeCost(c)} onClick={() => openCost(c)}>
+                    <span className="row grow">
+                      <span className="big-emoji">{k.emoji}</span>
+                      <span>{k.label}{c.note && <span className="muted"> · {c.note}</span>}
+                        <div className="muted small">{prettyDay(c.day)} · {paidByUs(c) ? `ni betalade${c.paid_by_name ? ` (${c.paid_by_name})` : ''}` : `${otherName} betalade`}{c.shared ? ' · delas' : ''}{c.every_months ? ` · 🔁 ${repeatText(c.every_months)}` : ''}</div></span>
+                    </span>
+                    <span className="meta">
+                      <strong>{kr(c.amount)}</strong>
+                      <button className="icon-btn del" onClick={(e) => { e.stopPropagation(); removeCost(c) }} aria-label="Ta bort">✕</button>
+                    </span>
+                  </SwipeRow>
+                )
+              })}
+              {g.settlements.map((s) => (
+                <li key={s.id} className="muted small"><span>🤝 {prettyDay(s.day)}: {(s.from_household ? s.from_household === householdId : !isOwner) ? 'ni betalade' : `${otherName} betalade`} {kr(s.amount)}{monthsOf(s).length > 1 ? ` (${monthsOf(s).map(monthName).join(', ')})` : ''}</span>
+                  <button className="icon-btn" onClick={() => confirm('Ta bort regleringen?') && settlements.remove(s.id)} aria-label="Ta bort">✕</button></li>
+              ))}
+            </CarMonth>
+          ))}
         </>
       )}
 

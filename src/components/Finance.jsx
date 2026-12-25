@@ -27,7 +27,7 @@ export default function Finance(props) {
       </div>
       {view === 'bills' && <Bills {...props} />}
       {view === 'subs' && <section><h2>Abonnemang</h2><Subscriptions householdId={props.householdId} members={props.members} household={props.household} households={props.households} /></section>}
-      {view === 'overtime' && <Overtime householdId={props.householdId} me={props.me} />}
+      {view === 'overtime' && <Overtime householdId={props.householdId} me={props.me} household={props.household} />}
     </>
   )
 }
