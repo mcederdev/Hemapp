@@ -114,6 +114,7 @@ Senast uppdaterad: 2026-12-02 (appen anpassad till de 10 UI/UX-principerna).
 - ✅ Att göra (tvätta, boka service m.m.), delas mellan hemmen. Datum och Att göra ihopslagna
 - ✅ Bilfakta efter regnummer (Toyota Yaris inläst), automatisk besiktning, skatt och däckbyte
 - ✅ Skatten som kostnad, vy för kommande kostnader
+- 🟡 Kostnaderna sorterade per månad, varje månad fälls ut, "Markera reglerad" per månad med ✓ Reglerad-märke (PR, ej mergad)
 
 ### Ekonomi
 - ✅ Fasta och engångsräkningar, historik

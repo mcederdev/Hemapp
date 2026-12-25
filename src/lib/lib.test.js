@@ -524,3 +524,35 @@ test('kryddor får egen plats', () => {
   assert.equal(pantryPlace({ name: 'Pasta' }).place, 'skafferi')
   assert.equal(placeFromCategories(['en:groceries', 'en:spices']), 'kryddor')
 })
+
+import { carMonths, settleNote, monthsOf } from './car.js'
+test('bil: kostnader per månad och reglerade månader', () => {
+  const car = { household_id: 'A', owner_share: 50 }
+  const costs = [
+    { day: '2026-11-03', amount: 1000, shared: true, paid_by_household: 'A' },
+    { day: '2026-11-20', amount: 500, shared: false, paid_by_household: 'B' },
+    { day: '2026-12-02', amount: 400, shared: true, paid_by_household: 'B' },
+    { day: '2027-01-10', amount: 999, shared: true, paid_by_household: 'A' } // framtida: inte med
+  ]
+  let m = carMonths(car, costs, [], '2026-12-25')
+  assert.deepEqual(m.map((g) => g.ym), ['2026-12', '2026-11'])
+  assert.equal(m[1].total, 1500)
+  assert.equal(m[1].net, 500)
+  assert.equal(m[0].net, -200)
+  assert.equal(m.some((g) => g.settled), false)
+  // November regleras för sig
+  const nov = { day: '2026-12-25', amount: 500, from_household: 'B', note: settleNote(['2026-11']) }
+  assert.deepEqual(monthsOf(nov), ['2026-11'])
+  m = carMonths(car, costs, [nov], '2026-12-25')
+  assert.equal(m[1].settled, true)
+  assert.equal(m[1].drift, 0)
+  assert.equal(m[1].settlements.length, 1)
+  assert.equal(m[0].settled, false)
+  // Ny kostnad i november efter regleringen syns som rest
+  m = carMonths(car, [...costs, { day: '2026-11-25', amount: 200, shared: true, paid_by_household: 'A' }], [nov], '2026-12-25')
+  assert.equal(m[1].drift, 100)
+  // Gammal reglering utan månader täcker allt före den
+  m = carMonths(car, costs, [{ day: '2026-11-30', amount: 500, from_household: 'B', note: 'Reglerat' }], '2026-12-25')
+  assert.equal(m[1].settled, true)
+  assert.equal(m[0].settled, false)
+})
