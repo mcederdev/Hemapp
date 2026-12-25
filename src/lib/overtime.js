@@ -50,7 +50,7 @@ export function overtimePay(split, s) {
   const r = rates(s)
   return (split.day / 60) * r.day + (split.other / 60) * r.other
 }
-export const fmtH = (mins) => { const h = Math.floor(mins / 60), m = mins % 60; return h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min` }
+export const fmtH = (mins0) => { const mins = Math.round(mins0); const h = Math.floor(mins / 60), m = mins % 60; return h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min` }
 
 // Näst sista dagen i månaden
 export function reportDay(dayStr) {
@@ -103,28 +103,59 @@ export function obKind(t) {
 }
 
 // Minuter per tillägg för ett ordinarie pass. skip = övertidsintervall [start, slut] som inte ger OB.
-export function splitOb(start, end, skip = []) {
+// weight(t) ger andel av minuten som räknas (1 = arbete, 0,25 = kvartstid, 0 = obetald vila).
+export function splitOb(start, end, skip = [], weight = null) {
   const out = { enkel: 0, kval: 0, storhelg: 0 }
   for (let t = new Date(start); t < end; t = new Date(t.getTime() + 60000)) {
     if (skip.length && inAny(t, skip)) continue
+    const w = weight ? weight(t) : 1
+    if (!w) continue
     const k = obKind(t)
-    if (k) out[k]++
+    if (k) out[k] += w
   }
   return out
 }
+
+// ── Överliggning: tur över natten där man sover på annan ort ──
+// Känns igen som jobbpass som går över midnatt och är minst 12 timmar.
+export const isLayover = (start, end) => !!end && end - start >= 12 * 3600000 && ymd(start) !== ymd(end)
+export const KVARTSTID = 0.25
+const atTime = (dayStr, hhmm) => new Date(`${dayStr}T${hhmm}`)
+// Delar upp en överliggning: arbete, kvartstid (¼) och obetald vila.
+// tour = { end1: 'HH:MM' när turen slutar dag 1, start2: 'HH:MM' när den börjar dag 2 }. Utan tider antas vila 22–06.
+export function layoverParts(start, end, tour) {
+  const d1 = ymd(start), d2 = ymd(end)
+  const end1 = atTime(d1, tour?.end1 || '22:00'), start2 = atTime(d2, tour?.start2 || '06:00')
+  const n22 = atTime(d1, '22:00'), n06 = atTime(d2, '06:00')
+  return [
+    [start, end1, 1],
+    [end1, n22, KVARTSTID], // turslut före 22 → kvartstid till 22
+    [n22 > end1 ? n22 : end1, n06 < start2 ? n06 : start2, 0], // obetald vila
+    [n06, start2, KVARTSTID], // 06 → turstart dag 2 är kvartstid
+    [start2, end, 1],
+  ].filter(([a, b]) => b > a)
+}
+export function shiftOb(start, end, skip = [], tour = undefined) {
+  if (tour === undefined || !isLayover(start, end)) return splitOb(start, end, skip)
+  const parts = layoverParts(start, end, tour)
+  return splitOb(start, end, skip, (t) => { const p = parts.find(([a, b]) => t >= a && t < b); return p ? p[2] : 0 })
+}
+
 export const obPay = (sp, r = OB_RATES) => (sp.enkel * r.enkel + sp.kval * r.kval + sp.storhelg * r.storhelg) / 60
 
 // Sammanställning per månad ('YYYY-MM'): OB från schemalagda jobbpass och övertid.
 // Minuter som också ligger som övertid ger ingen OB (t.ex. ett extrapass som finns i schemat).
-export function monthlyTotals(shifts, overtime, s, minMinutes = 15) {
+export function monthlyTotals(shifts, overtime, s, minMinutes = 15, tours = {}) {
   const out = {}
   const m = (key) => (out[key] ||= { enkel: 0, kval: 0, storhelg: 0, ob: 0, shifts: 0, otDay: 0, otOther: 0, ot: 0, otCount: 0 })
   const skip = overtime.map((o) => [new Date(o.starts_at), new Date(o.ends_at)])
   for (const sh of shifts) {
     if (!sh.end || sh.end <= sh.start) continue
-    const sp = splitOb(sh.start, sh.end, skip.filter(([a, b]) => a < sh.end && b > sh.start))
+    const lay = isLayover(sh.start, sh.end)
+    const sp = shiftOb(sh.start, sh.end, skip.filter(([a, b]) => a < sh.end && b > sh.start), lay ? (tours[sh.title] || null) : undefined)
     const x = m(ymd(sh.start).slice(0, 7))
     x.enkel += sp.enkel; x.kval += sp.kval; x.storhelg += sp.storhelg; x.ob += obPay(sp); x.shifts++
+    if (lay && !tours[sh.title]) (x.missing ||= new Set()).add(sh.title)
   }
   for (const o of overtime) {
     const st = new Date(o.starts_at)
