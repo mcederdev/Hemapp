@@ -75,6 +75,14 @@ describe('förslag i appen', async () => {
     expect(trainSuggestions(tours, [{ starts_at: x.start.toISOString() }])).toEqual([])
     expect(trainSuggestions(tours, [], [x.key])).toEqual([])
   })
+  it('orsaken följer med förslaget och skrivs i anteckningen', async () => {
+    const { suggestionNote } = await import('../src/lib/trainOvertime.js')
+    const [x] = trainSuggestions(shiftTours([shift], regs, [{ ...late, reason: 'Signalfel' }]))
+    expect(x.reason).toBe('Signalfel')
+    expect(suggestionNote(x, 'efter turslut')).toBe('Tåg 527 25 min sent · efter turslut · Orsak: Signalfel')
+    const [y] = trainSuggestions(shiftTours([shift], regs, [late]))
+    expect(suggestionNote(y, 'efter turslut')).toBe('Tåg 527 25 min sent · efter turslut')
+  })
   it('överliggningens tider tas ur registret', () => {
     const lay = { key: 'b', title: 'M1L548', start: new Date(2026, 11, 11, 17, 26), end: new Date(2026, 11, 12, 12, 7) }
     expect(autoLayovers(shiftTours([lay], regs, []), (d, t) => `2026-12 ${t}`)).toEqual({ '2026-12 M1L548': { end1: '21:00', start2: '08:56', auto: true } })

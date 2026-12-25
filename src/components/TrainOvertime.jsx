@@ -5,6 +5,7 @@ import { splitOvertime, overtimePay, fmtH } from '../lib/overtime'
 import { KIND_LABEL } from '../lib/turregister'
 import { alertError } from '../lib/errors'
 import { confirmSaved } from '../lib/motion'
+import { suggestionNote } from '../lib/trainOvertime'
 
 const hm = (d) => d.toTimeString().slice(0, 5)
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
@@ -49,7 +50,7 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
   }
 
   const add = async (x) => {
-    const note = `Tåg ${x.train} ${x.delay} min sent · ${KIND_LABEL[x.kind] || x.kind}`
+    const note = suggestionNote(x, KIND_LABEL[x.kind] || x.kind)
     if (await ot.insert({ member_id: me.id, day: x.day, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), note })) confirmSaved('Övertid tillagd')
   }
   const dismiss = async (x) => {
@@ -81,6 +82,7 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
             <li key={x.key} className="stack">
               <span>{prettyDay(x.day)} · tåg {x.train} kom {x.delay} min sent</span>
               <span className="muted small">{hm(x.start)}–{hm(x.end)} {KIND_LABEL[x.kind] || x.kind} · {fmtH(x.minutes)}{s?.salary ? ` ≈ ${kr(overtimePay(sp, s))}` : ''}</span>
+              {x.reason && <span className="small">Orsak: {x.reason}</span>}
               {x.kind.includes('kvartstid') && <span className="muted small">Kvartstid är redan betald med en fjärdedel. Stäm av mot lönebeskedet hur den räknas.</span>}
               <div className="row"><button className="primary" onClick={() => add(x)}>Lägg till</button><button onClick={() => dismiss(x)}>Nej</button></div>
             </li>
@@ -99,7 +101,7 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
             <li key={t.shift.key} className="stack">
               <span>{prettyDay(t.day)} · {t.shift.title}{t.plan && t.plan.variant !== t.shift.title ? ` (${t.plan.variant})` : ''}</span>
               {!t.plan && <span className="muted">Finns inte i registret</span>}
-              {t.trains.map((x) => <span key={x.train + x.depDay} className="muted">Tåg {x.train} {x.from || ''}{x.to ? `→${x.to}` : ''} {x.dep}–{x.arr}{x.canceled ? ' · inställt' : x.delay == null ? (x.row ? ' · ingen tid än' : ' · ingen tid hämtad') : x.delay > 0 ? ` · ${x.delay} min sent` : ' · i tid'}</span>)}
+              {t.trains.map((x) => <span key={x.train + x.depDay} className="muted">Tåg {x.train} {x.from || ''}{x.to ? `→${x.to}` : ''} {x.dep}–{x.arr}{x.canceled ? ' · inställt' : x.delay == null ? (x.row ? ' · ingen tid än' : ' · ingen tid hämtad') : x.delay > 0 ? ` · ${x.delay} min sent` : ' · i tid'}{x.row?.reason ? ` · ${x.row.reason}` : ''}</span>)}
             </li>
           ))}
         </ul>}

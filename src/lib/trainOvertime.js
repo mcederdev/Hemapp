@@ -30,7 +30,7 @@ export function shiftTours(shifts, regs, trainRows) {
   })
 }
 
-// Förslag: [{ key, day, train, delay, kind, start, end, minutes, shift }]. existing = befintlig övertid (för att inte föreslå samma igen).
+// Förslag: [{ key, day, train, delay, kind, start, end, minutes, shift, reason }]. reason = orsaken enligt Trafikverket. existing = befintlig övertid (för att inte föreslå samma igen).
 export function trainSuggestions(tours, existing = [], dismissed = []) {
   const taken = new Set(existing.map((o) => new Date(o.starts_at).getTime()))
   const skip = new Set(dismissed)
@@ -43,7 +43,8 @@ export function trainSuggestions(tours, existing = [], dismissed = []) {
       const start = at(t.day, x.from), end = at(t.day, x.to)
       const key = `${t.day}|${x.train}|${x.from}`
       if (taken.has(start.getTime()) || skip.has(key)) continue
-      out.push({ key, day: t.day, train: x.train, delay: x.delay, kind: x.kind, start, end, minutes: x.to - x.from, shift: t.shift })
+      const reason = t.trains.find((y) => y.train === x.train)?.row?.reason || null
+      out.push({ key, day: t.day, train: x.train, delay: x.delay, kind: x.kind, start, end, minutes: x.to - x.from, shift: t.shift, reason })
     }
   }
   return out.sort((a, b) => b.start - a.start)
@@ -59,3 +60,6 @@ export function autoLayovers(tours, tourKey) {
   }
   return out
 }
+
+// Texten i Anteckning när ett förslag läggs till, t.ex. "Tåg 545 4 min sent · efter turslut · Orsak: Signalfel"
+export const suggestionNote = (x, label) => `Tåg ${x.train} ${x.delay} min sent · ${label}${x.reason ? ` · Orsak: ${x.reason}` : ''}`

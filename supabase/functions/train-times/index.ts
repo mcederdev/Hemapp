@@ -82,10 +82,14 @@ Deno.serve(async (req) => {
       `<IN name="AdvertisedTrainIdent" value="${esc(trains.join(','))}"/>` +
       `<GT name="AdvertisedTimeAtLocation" value="${day}T00:00:00"/><LT name="AdvertisedTimeAtLocation" value="${addDays(day, 1)}T12:00:00"/>` +
       `</AND></FILTER><INCLUDE>AdvertisedTrainIdent</INCLUDE><INCLUDE>ActivityType</INCLUDE><INCLUDE>LocationSignature</INCLUDE>` +
-      `<INCLUDE>AdvertisedTimeAtLocation</INCLUDE><INCLUDE>TimeAtLocation</INCLUDE><INCLUDE>Canceled</INCLUDE></QUERY></REQUEST>`
+      `<INCLUDE>AdvertisedTimeAtLocation</INCLUDE><INCLUDE>TimeAtLocation</INCLUDE><INCLUDE>Canceled</INCLUDE>` +
+      `<INCLUDE>Deviation</INCLUDE><INCLUDE>Operator</INCLUDE><INCLUDE>InformationOwner</INCLUDE></QUERY></REQUEST>`
     const r = await fetch(API, { method: 'POST', headers: { 'content-type': 'text/xml' }, body: xml, signal: AbortSignal.timeout(15000) })
     if (!r.ok) return json({ error: `Trafikverket svarade ${r.status}`, detail: (await r.text()).slice(0, 300) }, 502)
-    const ann = (await r.json())?.RESPONSE?.RESULT?.[0]?.TrainAnnouncement ?? []
+    const all = (await r.json())?.RESPONSE?.RESULT?.[0]?.TrainAnnouncement ?? []
+    // Bara SJ:s tåg (samma tågnummer kan finnas hos andra bolag). Saknas uppgiften används allt.
+    const isSJ = (a: any) => /\bSJ\b/i.test(`${a.Operator ?? ''} ${a.InformationOwner ?? ''}`)
+    const ann = all.some(isSJ) ? all.filter(isSJ) : all
     for (const l of todo.filter((x) => x.depDay === day)) {
       // Rätt station hittas på tiden: den annonserade ankomsten/avgången som stämmer med turen (±3 min)
       const pick = (kind: string, d: string, hm: string) => ann
@@ -93,10 +97,16 @@ Deno.serve(async (req) => {
         .map((a: any) => ({ a, diff: Math.abs(mins(a.AdvertisedTimeAtLocation.slice(11, 16)) - mins(hm)) }))
         .filter((x: any) => x.diff <= 3).sort((x: any, y: any) => x.diff - y.diff)[0]?.a
       const arr = pick('Ankomst', l.arrDay, l.arr), dep = pick('Avgang', l.depDay, l.dep)
+      // Orsak till förseningen (Deviation): från avgång fram till min ankomst, utan dubbletter
+      const until = arr?.AdvertisedTimeAtLocation ?? `${l.arrDay}T${l.arr}`
+      const from = dep?.AdvertisedTimeAtLocation ?? `${l.depDay}T${l.dep}`
+      const reasons = [...new Set(ann
+        .filter((a: any) => a.AdvertisedTrainIdent === l.train && a.AdvertisedTimeAtLocation >= from.slice(0, 16) && a.AdvertisedTimeAtLocation.slice(0, 16) <= until.slice(0, 16))
+        .flatMap((a: any) => (a.Deviation ?? []).map((d: any) => d.Description).filter(Boolean)))]
       rows.push({
         member_id: l.member_id, household_id: l.household_id, train: l.train, dep_day: l.depDay, arr_day: l.arrDay,
         adv_dep: l.dep, adv_arr: l.arr, act_dep: dep?.TimeAtLocation ?? null, act_arr: arr?.TimeAtLocation ?? null,
-        tv_adv_arr: arr?.AdvertisedTimeAtLocation ?? null, canceled: !!(arr?.Canceled || dep?.Canceled), fetched_at: new Date().toISOString()
+        tv_adv_arr: arr?.AdvertisedTimeAtLocation ?? null, canceled: !!(arr?.Canceled || dep?.Canceled), reason: reasons.join('. ') || null, fetched_at: new Date().toISOString()
       })
     }
   }
