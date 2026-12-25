@@ -73,4 +73,7 @@ npm test                     # testar ics-läsaren och ekonomiuträkningen
 - `src/lib/defaults.js` vanliga sysslor och rätter (lägg gärna till fler)
 - `supabase/migrations/` databasen, i ordning
 - `supabase/functions/send-reminders/` pushnotiser
+- `api/turregister.py` läser SJ:s turregister (PDF) till turer med tåg, raster och kvartstid (Vercel, Python)
+- `supabase/functions/train-times/` hämtar tågens verkliga tider från Trafikverket var 30:e minut (behöver hemligheten `TRAFIKVERKET_API_KEY`)
+- `src/lib/turregister.js` kopplar jobbpass till turer och räknar övertid av försenade tåg
 - `src/sw.js` service worker (offline och notiser)

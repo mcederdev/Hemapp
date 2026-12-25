@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 export const ORDER = ['households', 'members', 'guests', 'household_links', 'shared_children', 'cars', 'shopping_lists', 'item_catalog', 'chore_plans', 'chore_templates', 'routines',
   'dishes', 'dish_items', 'bills', 'medicines', 'custody', 'events', 'shopping_items', 'barcodes', 'chores', 'routine_checks', 'meal_plan', 'settlements', 'subscriptions', 'grocery_spend',
   'overtime_settings', 'overtime', 'vab_days', 'reminders', 'birthdays', 'notes', 'messages', 'custody_exceptions', 'packing_items', 'medicine_doses', 'medicine_takes', 'pickups', 'moods',
-  'pantry_items', 'car_costs', 'car_settlements', 'child_info']
+  'pantry_items', 'car_costs', 'car_settlements', 'child_info', 'tour_registers']
 // Ett konto som inte finns (t.ex. i ett nytt projekt) kopplas loss, personen får gå med igen med koden
 const ACCOUNT = `case when exists (select 1 from auth.users u where u.id::text = x ->> 'user_id') then x else x || '{"user_id": null}' end`
 

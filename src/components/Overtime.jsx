@@ -8,6 +8,8 @@ import { splitOvertime, overtimePay, rates, fmtH, reportDay, shiftOb, isLayover,
 import { alertError } from '../lib/errors'
 import { confirmSaved } from '../lib/motion'
 import Sheet from './Sheet'
+import TrainOvertime from './TrainOvertime'
+import { regsByMonth, shiftTours, trainSuggestions, autoLayovers } from '../lib/trainOvertime'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
 const krx = (n) => n.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kr'
@@ -77,8 +79,18 @@ export default function Overtime({ householdId, me, household }) {
     const jobs = events.rows.filter((e) => e.member_id === me.id && !e.all_day && (e.category || guessCategory(e.title, rules)) === 'jobb')
     return expandEvents(jobs, from, to).filter((o) => o.start >= from)
   }, [events.rows, household?.category_rules, me.id, t])
-  const tours = s?.tours || {}
-  const months = useMemo(() => monthlyTotals(shifts, mine, s, minOf(s), tours), [shifts, ot.rows, s])
+  // Turregistret från SJ och tågens verkliga tider (fylls av servern från Trafikverket)
+  const regT = useTable('tour_registers', householdId, 'uploaded_at')
+  const trainT = useTable('train_times', householdId, 'fetched_at')
+  const regRows = regT.rows.filter((r) => r.member_id === me.id)
+  const regs = useMemo(() => regsByMonth(regRows), [regT.rows, me.id])
+  const tourList = useMemo(() => shiftTours(shifts, regs, trainT.rows.filter((r) => r.member_id === me.id)), [shifts, regs, trainT.rows, me.id])
+  const dismissed = regRows.flatMap((r) => r.dismissed || [])
+  const suggestions = useMemo(() => trainSuggestions(tourList, mine, dismissed), [tourList, ot.rows, dismissed.join()])
+  // Överliggningstider: det du fyllt i själv går före det som står i turregistret
+  const manualTours = s?.tours || {}
+  const tours = useMemo(() => ({ ...autoLayovers(tourList, tourKey), ...manualTours }), [tourList, s])
+  const months = useMemo(() => monthlyTotals(shifts, mine, s, minOf(s), tours), [shifts, ot.rows, s, tours])
   // Överliggningar i schemat som saknar turtider, de närmaste först
   const missing = [...new Set(shifts.filter((o) => isLayover(o.start, o.end) && !tours[tourKey(o.start, o.title)]).map((o) => tourKey(o.start, o.title)))].sort().reverse() // senaste månaden först, den turlistan ligger närmast till hands
   const [tourForm, setTourForm] = useState(null)
@@ -131,6 +143,7 @@ export default function Overtime({ householdId, me, household }) {
       </>}
       {open.length + ahead.length === 0 && <p className="muted">Ingen övertid att rapportera. Tryck på ett jobbpass i kalendern och fyll i när du faktiskt slutade, eller lägg till här nedan.</p>}
       <button className="wide" onClick={() => setForm({ day: t, from: '', to: '', free: false, note: '' })}>➕ Lägg till / räkna ut övertid</button>
+      <TrainOvertime me={me} householdId={householdId} regRows={regRows} reloadRegs={regT.reload} tours={tourList} suggestions={suggestions} ot={ot} s={s} minMinutes={minOf(s)} reloadTrains={trainT.reload} />
 
       <div className="card small mt">
         <div className="row between"><span>Vardag 06–20</span><strong>{krx(r.day)}/h</strong></div>
@@ -145,12 +158,12 @@ export default function Overtime({ householdId, me, household }) {
         {monthKeys.map((k) => <MonthRow key={k} k={k} x={months[k]} now={nowKey} paid={s.paid?.[k]} onPaid={'paid' in s ? (v) => save({ paid: { ...(s.paid || {}), [k]: v } }) : null} defaultOpen={k <= t.slice(0, 7) && monthKeys.filter((m) => m <= t.slice(0, 7))[0] === k} />)}
       </ul>
       <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger varken obetald vila eller kvartstid OB. Per timme från {obRates(t).from}: enkel {krx(obRates(t).enkel)}, kvalificerad {krx(obRates(t).kval)}, storhelg {krx(obRates(t).storhelg)}. Äldre månader räknas med beloppen som gällde då.</p>
-      {Object.keys(tours).length > 0 && <details className="small mt"><summary>Turregister ({Object.keys(tours).length})</summary>
-        <ul className="list">{Object.entries(tours).sort().reverse().map(([name, v]) => <li key={name} className="tap" onClick={() => setTourForm({ name, ...v })}><span>{tourLabel(name)}</span><span className="muted">slut dag 1 {v.end1} · start dag 2 {v.start2}</span></li>)}</ul>
+      {Object.keys(manualTours).length > 0 && <details className="small mt"><summary>Egna överliggningstider ({Object.keys(manualTours).length})</summary>
+        <ul className="list">{Object.entries(manualTours).sort().reverse().map(([name, v]) => <li key={name} className="tap" onClick={() => setTourForm({ name, ...v })}><span>{tourLabel(name)}</span><span className="muted">slut dag 1 {v.end1} · start dag 2 {v.start2}</span></li>)}</ul>
       </details>}
       {tourForm && <Sheet title={`Överliggning ${tourLabel(tourForm.name)}`} onClose={() => setTourForm(null)}>
         {tourForm.of > 1 && <p className="muted small">{tourForm.n} av {tourForm.of}. Nästa öppnas när du sparar.</p>}
-        <TourForm key={tourForm.name} f={tourForm} setF={setTourForm} onSave={async (v) => { if (await save({ tours: { ...tours, [tourForm.name]: v } })) setTourForm(nextTour()) }} onRemove={tours[tourForm.name] ? () => { const n = { ...tours }; delete n[tourForm.name]; save({ tours: n }); setTourForm(null) } : null} />
+        <TourForm key={tourForm.name} f={tourForm} setF={setTourForm} onSave={async (v) => { if (await save({ tours: { ...manualTours, [tourForm.name]: v } })) setTourForm(nextTour()) }} onRemove={manualTours[tourForm.name] ? () => { const n = { ...manualTours }; delete n[tourForm.name]; save({ tours: n }); setTourForm(null) } : null} />
       </Sheet>}
 
 
