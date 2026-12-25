@@ -41,7 +41,7 @@ export default function Notes({ householdId, members, me, guests = [], guest = n
       {(visible.length > 0 || (!big && !setOpen)) && <div className={`notes ${big ? 'big' : ''}`}>
         {visible.map((n) => (
           <div key={n.id} className="note" style={{ background: COLORS[n.color] || COLORS.yellow }}>
-            {!guest && <button className="note-x" onClick={() => notes.remove(n.id)} aria-label="Ta bort lappen">✕</button>}
+            {!guest && <button className="note-x" onClick={() => notes.drop(n.id, 'Lappen är borttagen')} aria-label="Ta bort lappen">✕</button>}
             {byId[n.to_member] && <span className="note-to">Till {byId[n.to_member].name}</span>}
             {n.sticker && <span className={`note-sticker ${n.text ? '' : 'solo'}`}>{n.sticker}</span>}
             {n.text && <p>{n.text}</p>}

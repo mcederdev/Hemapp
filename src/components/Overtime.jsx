@@ -185,7 +185,7 @@ export default function Overtime({ householdId, me, household }) {
             )}
             <button className="primary">Spara</button>
             {form.reported && <button type="button" onClick={unreport}>Ångra rapporterad</button>}
-            {form.id && <button type="button" className="danger" onClick={() => { ot.remove(form.id); setForm(null) }}>Ta bort</button>}
+            {form.id && <button type="button" className="danger" onClick={() => { ot.drop(form.id, 'Övertiden är borttagen'); setForm(null) }}>Ta bort</button>}
           </form>
         </Sheet>
       )}

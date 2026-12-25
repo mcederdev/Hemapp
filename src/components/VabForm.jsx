@@ -86,7 +86,7 @@ export default function VabForm({ vab, events, members, me, initial, onClose }) 
     }
     onClose()
   }
-  const remove = async () => { if (confirm('Ta bort VAB-dagen?')) { await vab.remove(initial.id); onClose() } }
+  const remove = async () => { vab.drop(initial.id, 'Dagen är borttagen'); onClose() }
   const name = (id) => members.find((m) => m.id === id)?.name
 
   return (

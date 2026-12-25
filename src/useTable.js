@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { alertError } from './lib/errors'
 import { isTest, TEST_TABLES } from './lib/testmode'
+import { offerUndo } from './lib/undo'
+import { sinceFilter, fetchAll } from './lib/fetchRows'
 
 // Tabeller där delade barns rader från det andra hushållet också ska med.
 // Där sköter databasens behörighetsregler vad vi får se.
-const SHARED = new Set(['events', 'vab_days', 'members', 'custody', 'cars', 'messages', 'custody_exceptions', 'medicines', 'packing_items', 'medicine_takes', 'chores'])
+const SHARED = new Set(['events', 'vab_days', 'members', 'custody', 'cars', 'messages', 'custody_exceptions', 'medicines', 'packing_items', 'medicine_takes', 'chores', 'child_info'])
 // Tabeller utan household_id-kolumn
 const NO_HOUSEHOLD = new Set(['custody_exceptions'])
 
@@ -79,14 +81,21 @@ function storeFor(table, col, val, order, shared) {
 }
 const emit = (s) => { const v = { rows: s.rows, loading: s.loading }; for (const f of s.subs) f(v) }
 const setStoreRows = (s, f) => { s.rows = typeof f === 'function' ? f(s.rows) : f; writeCache(s.ck, s.rows); emit(s) }
+// Rader som väntar på att tas bort (går att ångra i några sekunder). De ska inte dyka upp igen om tabellen hämtas om.
+const leaving = new Map() // id -> { table, row }
+const eachStore = (table, f) => { for (const s of stores.values()) if (s.table === table) f(s) }
 async function loadStore(s) {
   if (!s.val) { s.rows = []; s.loading = false; return emit(s) }
   if (readOutbox().some((m) => m.table === s.table)) { s.loading = false; return emit(s) } // vänta tills offline-ändringarna skickats
-  let q = supabase.from(s.table).select('*')
-  if (!s.shared) q = q.eq(s.col, s.val)
-  const { data, error } = await q.order(s.order, { ascending: true })
+  const { data, error } = await fetchAll(() => {
+    let q = supabase.from(s.table).select('*')
+    if (!s.shared) q = q.eq(s.col, s.val)
+    const since = sinceFilter(s.table)
+    if (since) q = q.or(since)
+    return q.order(s.order, { ascending: true })
+  })
   s.loading = false
-  if (!error) setStoreRows(s, data); else emit(s)
+  if (!error) setStoreRows(s, data.filter((r) => !leaving.has(r.id))); else emit(s)
 }
 // Flera ändringar i rad (t.ex. någon bockar av fem varor) ger bara en ny hämtning
 const soon = (s) => { clearTimeout(s.timer); s.timer = setTimeout(() => loadStore(s), 250) }
@@ -174,5 +183,24 @@ export function useTable(table, householdId, order = 'created_at', where = null)
     return !error
   }
 
-  return { rows, loading, insert, update, remove, reload: load }
+  // Ta bort med Ångra: raden försvinner direkt men skickas till servern först när tiden är slut.
+  // after körs när den verkligen tas bort (t.ex. något som hör till).
+  const drop = (id, text, after = null) => {
+    const row = s.rows.find((r) => r.id === id)
+    if (!row) return
+    leaving.set(id, row)
+    eachStore(table, (x) => setStoreRows(x, (r) => r.filter((y) => y.id !== id)))
+    offerUndo(text, () => {
+      leaving.delete(id)
+      eachStore(table, (x) => loadStore(x))
+      setRows((r) => (r.some((y) => y.id === id) ? r : [...r, row]))
+    }, async (closing) => {
+      if (closing || !navigator.onLine) { queue({ table, op: 'delete', id }); leaving.delete(id); after?.(); return void flushOutbox() }
+      const ok = await remove(id)
+      leaving.delete(id)
+      if (ok) after?.(); else load()
+    })
+  }
+
+  return { rows, loading, insert, update, remove, drop, reload: load }
 }

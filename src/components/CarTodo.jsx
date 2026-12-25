@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTable } from '../useTable'
 import { today, prettyDay, repeatLabel, dayOf } from '../lib/dates'
-import { completeChore } from './Chores'
+import { completeChore, dropChore } from './Chores'
 import { INSPECT_RE } from '../lib/car'
 import { MemberTag } from './MemberPicker'
 import Sheet, { Fab } from './Sheet'
@@ -55,7 +55,7 @@ export default function CarTodo({ car, householdId, me, people, otherName, onIns
       {open.length === 0 && <p className="muted">Inget att göra med {car.name} just nu.</p>}
       <ul className="list">
         {open.map((c) => (
-          <SwipeRow key={c.id} onCheck={() => complete(c)} onDelete={() => chores.remove(c.id)}>
+          <SwipeRow key={c.id} onCheck={() => complete(c)} onDelete={() => dropChore(chores, c)}>
             <span className="check">
               <Check checked={false} onChange={() => complete(c)} label={`Bocka av ${c.title}`} />
               <span className="tap grow" onClick={() => edit(c)}>
@@ -106,7 +106,7 @@ export default function CarTodo({ car, householdId, me, people, otherName, onIns
                 {adults.map((m) => <option key={m.id} value={m.id}>{m.name}{m.linked ? ` (${otherName})` : ''}</option>)}
               </select></label>
             <button className="primary">Spara</button>
-            {form.id && <button type="button" className="danger" onClick={() => { chores.remove(form.id); setForm(null) }}>Ta bort</button>}
+            {form.id && <button type="button" className="danger" onClick={() => { dropChore(chores, form); setForm(null) }}>Ta bort</button>}
           </form>
         </Sheet>
       )}

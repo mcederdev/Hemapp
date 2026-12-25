@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useTable } from '../useTable'
 import { today, prettyDay } from '../lib/dates'
 import { medicineStatus, custodyOf, UNITS, unitText, packName } from '../lib/medicine'
+import { offerUndo } from '../lib/undo'
+import Hint from './Hint'
 import { MemberTag } from './MemberPicker'
 import Sheet, { Fab } from './Sheet'
 
@@ -40,8 +42,11 @@ export default function Medicines({ householdId, members, custody, linked }) {
     setEdit(null)
   }
   const setTime = (i, patch) => setEdit({ ...edit, times: edit.times.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
-  const newBottle = (m) => confirm(`Öppna en ny ${packName(m.unit)} ${m.name} (${fmtN(m.full_size || m.bottle_size)} ${unitText(m.unit, m.full_size || m.bottle_size)})?${m.spare > 0 ? ' Den tas från de ni har hemma.' : ''}`) &&
+  const newBottle = (m) => {
+    const was = { bottle_size: m.bottle_size, opened_on: m.opened_on, spare: m.spare, notified_for: m.notified_for, notified_by: m.notified_by }
     meds.update(m.id, { bottle_size: m.full_size || m.bottle_size, opened_on: t, spare: Math.max(0, (m.spare || 0) - 1), notified_for: null, notified_by: {} })
+    offerUndo(`Ny ${packName(m.unit)} ${m.name} öppnad`, () => meds.update(m.id, was))
+  }
   const adjust = (m) => {
     const v = prompt(m.unit === 'doser' ? 'Hur många doser finns kvar nu?' : `Hur mycket finns kvar i ${m.unit === 'st' ? 'asken' : 'flaskan'} nu (${m.unit})?`, String(status(m).left))
     if (v === null) return
@@ -117,7 +122,7 @@ export default function Medicines({ householdId, members, custody, linked }) {
           </div>
         )
       })}
-      <p className="muted small mt">Tryck + när ni hämtat ut fler flaskor. Ni får bara en notis när det inte finns någon mer hemma och det är så många dagar kvar som ni valt. Med delad vårdnad har varje hem sin egen medicin: den räknas bara ner de dagar barnet är hos er, och ni ser hur mycket andra hushållet har kvar.</p>
+      <Hint id="medicine">Tryck + när ni hämtat ut fler flaskor. Ni får bara en notis när det inte finns någon mer hemma och det är så många dagar kvar som ni valt. Med delad vårdnad har varje hem sin egen medicin: den räknas bara ner de dagar barnet är hos er, och ni ser hur mycket andra hushållet har kvar.</Hint>
       <Fab onClick={() => setEdit(blank(members.find((m) => m.role === 'child')?.id || members[0]?.id))} label="Ny medicin" />
       {edit && (
         <Sheet title={edit.id ? edit.name : 'Ny medicin'} onClose={() => setEdit(null)}>
@@ -158,7 +163,7 @@ export default function Medicines({ householdId, members, custody, linked }) {
               </select></label>
             <input placeholder="Anteckning (t.ex. tas med frukost, recept hos BVC)" value={edit.note || ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} />
             <button className="primary">Spara</button>
-            {edit.id && <button type="button" className="danger" onClick={() => { if (confirm(`Ta bort ${edit.name}?`)) { meds.remove(edit.id); setEdit(null) } }}>Ta bort</button>}
+            {edit.id && <button type="button" className="danger" onClick={() => { meds.drop(edit.id, `${edit.name} är borttagen`); setEdit(null) }}>Ta bort</button>}
           </form>
         </Sheet>
       )}

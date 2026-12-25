@@ -7,6 +7,8 @@ import { planDue } from './plans.js'
 import { nextBirthday, daysUntil, reminderDue } from './yearly.js'
 import { nextHandover, withAnchor } from './custody.js'
 import { medicineStatus } from './medicine.js'
+import { handoverSummary } from './handover.js'
+import { EXPORT_TABLES, readAll } from './exportTables.js'
 
 const TZ = 'Europe/Stockholm'
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
@@ -68,21 +70,26 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
     // Den som dolt en sida eller undersida i menyn (members.menu.hidden) får inte notiser om den.
     // Ämnet tas från payload.topic, annars från sidan i url:en (?tab=...).
     const [{ data: menus }, { data: links }] = await Promise.all([
-      db.from('members').select('id, name, menu').eq('household_id', h.id),
+      db.from('members').select('*').eq('household_id', h.id),
       db.from('household_links').select('id, a, b').or(`a.eq.${h.id},b.eq.${h.id}`)
     ])
     const hiddenFor = Object.fromEntries((menus ?? []).map((m) => [m.id, (m.menu?.hidden ?? []) as string[]]))
     const TAB_TOPIC: Record<string, string> = { overtime: 'finance.overtime' }
-    const muted = (memberId: string, topic?: string) => {
+    // Egna val per person (members.push_prefs.off), se src/lib/pushKinds.js
+    const offFor = Object.fromEntries((menus ?? []).map((m) => [m.id, (m.push_prefs?.off ?? []) as string[]]))
+    const muted = (memberId: string, topic?: string, kind?: string) => {
+      if (kind && offFor[memberId]?.includes(kind)) return true
       if (!topic) return false
       const hidden = hiddenFor[memberId] ?? []
       return hidden.includes(topic.split('.')[0]) || hidden.includes(topic)
     }
     const send = async (payload: Record<string, string>, onlyMember?: string, exceptMember?: string) => {
       const tab = (payload.url ?? '').match(/tab=(\w+)/)?.[1]
+      const kind = payload.kind
+      delete payload.kind
       const topic = payload.topic ?? (tab ? TAB_TOPIC[tab] ?? tab : undefined)
       delete payload.topic
-      const to = subs.filter((sub) => !(onlyMember && sub.member_id !== onlyMember) && !(exceptMember && sub.member_id === exceptMember) && !muted(sub.member_id, topic))
+      const to = subs.filter((sub) => !(onlyMember && sub.member_id !== onlyMember) && !(exceptMember && sub.member_id === exceptMember) && !muted(sub.member_id, topic, kind))
       await Promise.all(to.map(async (sub) => {
         try {
           await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload))
@@ -101,7 +108,7 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
     }
     // Notis till resten av familjen, t.ex. "Magnus har handlat"
     if (body.notify) {
-      if (body.household_id === h.id) await send({ title: String(body.title || 'Hemappen'), body: '', url: String(body.url || '/') }, undefined, String(body.member_id ?? ''))
+      if (body.household_id === h.id) await send({ title: String(body.title || 'Hemappen'), body: '', url: String(body.url || '/'), kind: 'family' }, undefined, String(body.member_id ?? ''))
       continue
     }
 
@@ -127,15 +134,24 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
         if (e.reminded_at && new Date(e.reminded_at).getTime() >= o.getTime() && sentThisRun.get(e.id) !== o.getTime()) continue
         const who = nameOf(e.member_id)
         const endTxt = end ? '–' + time(end) : ''
-        await send({ title: `${e.title} kl ${time(o)}${endTxt}`, body: [who, e.location].filter(Boolean).join(' · ') || 'Snart dags', url: '/?tab=calendar' })
+        await send({ title: `${e.title} kl ${time(o)}${endTxt}`, body: [who, e.location].filter(Boolean).join(' · ') || 'Snart dags', url: '/?tab=calendar', kind: 'events' })
         await db.from('events').update({ reminded_at: o.toISOString() }).eq('id', e.id)
         sentThisRun.set(e.id, o.getTime())
         log.push(`påminnelse ${e.title}`)
       }
     }
 
-    // Morgonsammanfattning
-    if (hour >= h.morning_push_hour && h.last_morning_push !== todayLocal) {
+    // Morgonsammanfattning: var och en får den när hen valt, annars vid hushållets klockslag. null = ingen.
+    // Saknas kolumnen last_morning_push (databasändring 049) gäller hushållets klockslag för alla, som förut.
+    const own = !!menus?.length && 'last_morning_push' in menus[0]
+    const wanted = own
+      ? menus!.filter((m) => subs.some((x) => x.member_id === m.id) && m.last_morning_push !== todayLocal)
+        .map((m) => ({ id: m.id as string, at: m.push_prefs && 'morning' in m.push_prefs ? m.push_prefs.morning as number | null : h.morning_push_hour }))
+        .filter((m) => m.at !== null && hour >= m.at)
+      : []
+    // Den dag ändringen körs har hushållet redan fått dagens sammanfattning, den ska inte komma en gång till
+    const already = own && h.last_morning_push === todayLocal && menus!.every((m) => !m.last_morning_push)
+    if (own ? wanted.length : hour >= h.morning_push_hour && h.last_morning_push !== todayLocal) {
       const todays = dayLines(events ?? [], localDay(todayLocal), localDay(todayLocal, 1))
       const [{ data: chores }, { data: meal }] = await Promise.all([
         db.from('chores').select('title, assigned_to').eq('household_id', h.id).eq('done', false).lte('due_date', todayLocal),
@@ -145,7 +161,11 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
       if (todays.length) parts.push(`📅 ${todays.sort().join(', ')}`)
       if (chores?.length) parts.push(`✅ ${chores.length} sysslor: ${chores.slice(0, 3).map((c) => c.title).join(', ')}${chores.length > 3 ? '…' : ''}`)
       if (meal) parts.push(`🍝 Middag: ${meal.dish}`)
-      if (parts.length) await send({ title: 'God morgon! Det här händer idag', body: parts.join('\n'), url: '/' })
+      const msg = () => ({ title: 'God morgon! Det här händer idag', body: parts.join('\n'), url: '/' })
+      if (own) {
+        for (const m of wanted) if (parts.length && !already) await send(msg(), m.id)
+        await db.from('members').update({ last_morning_push: todayLocal }).in('id', wanted.map((m) => m.id))
+      } else if (parts.length) await send(msg())
       await db.from('households').update({ last_morning_push: todayLocal }).eq('id', h.id)
       log.push(`morgon ${h.name}: ${parts.length} rader`)
     }
@@ -162,7 +182,7 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
         // Först en förvarning, sedan en gång till på själva dagen
         const mark = reminderDue(r, h.id, todayLocal)
         if (!mark) continue
-        await send({ title: `${r.emoji} ${r.title} ${n < 0 ? 'har passerat' : when(n)}`, body: r.note || 'Tryck för att se påminnelsen', url: r.car_id ? '/?tab=car' : '/?tab=reminders', topic: r.car_id ? 'car' : 'reminders.reminders' })
+        await send({ title: `${r.emoji} ${r.title} ${n < 0 ? 'har passerat' : when(n)}`, body: r.note || 'Tryck för att se påminnelsen', url: r.car_id ? '/?tab=car' : '/?tab=reminders', topic: r.car_id ? 'car' : 'reminders.reminders', kind: 'reminders' })
         await db.from('reminders').update({ notified_for: r.due_date, notified_by: mark }).eq('id', r.id)
       }
       const { data: bdays } = await db.from('birthdays').select('*').eq('household_id', h.id)
@@ -170,9 +190,9 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
         const x = nextBirthday(b.day, todayLocal)
         const age = b.year_known ? ` ${x.age} år` : ' år'
         if (x.daysLeft === 0) {
-          await send({ title: `🎉 Idag fyller ${b.name}${age}!`, body: b.gift_ideas ? `🎁 ${b.gift_ideas}` : 'Glöm inte att gratulera', url: '/?tab=reminders', topic: 'reminders.birthdays' })
+          await send({ title: `🎉 Idag fyller ${b.name}${age}!`, body: b.gift_ideas ? `🎁 ${b.gift_ideas}` : 'Glöm inte att gratulera', url: '/?tab=reminders', topic: 'reminders.birthdays', kind: 'reminders' })
         } else if (x.daysLeft <= b.remind_days && b.notified_year !== +x.date.slice(0, 4)) {
-          await send({ title: `🎂 ${b.name} fyller${age} ${when(x.daysLeft)}`, body: b.gift_ideas ? `🎁 Idéer: ${b.gift_ideas}` : 'Dags att fixa present?', url: '/?tab=reminders', topic: 'reminders.birthdays' })
+          await send({ title: `🎂 ${b.name} fyller${age} ${when(x.daysLeft)}`, body: b.gift_ideas ? `🎁 Idéer: ${b.gift_ideas}` : 'Dags att fixa present?', url: '/?tab=reminders', topic: 'reminders.birthdays', kind: 'reminders' })
           await db.from('birthdays').update({ notified_year: +x.date.slice(0, 4) }).eq('id', b.id)
         }
       }
@@ -187,7 +207,7 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
           if (rows?.length) {
             const mins = rows.reduce((a, r) => a + (new Date(r.ends_at).getTime() - new Date(r.starts_at).getTime()) / 60000, 0)
             const hh = Math.floor(mins / 60), mm = Math.round(mins % 60)
-            await send({ title: '⏱️ Dags att lägga in övertiden', body: `${rows.length} pass, ${hh} h${mm ? ` ${mm} min` : ''} att föra in i arbetsgivarens system`, url: '/?tab=overtime' }, st.member_id)
+            await send({ title: '⏱️ Dags att lägga in övertiden', body: `${rows.length} pass, ${hh} h${mm ? ` ${mm} min` : ''} att föra in i arbetsgivarens system`, url: '/?tab=overtime', kind: 'overtime' }, st.member_id)
             log.push(`övertid ${st.member_id}`)
           }
           await db.from('overtime_settings').update({ last_reminder: todayLocal.slice(0, 7) }).eq('member_id', st.member_id)
@@ -206,7 +226,7 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
         const by = m.notified_by ?? {}
         if (m.spare > 0 || st.daysLeft > m.remind_days || by[h.id] === m.opened_on) continue
         const who = nameOf(m.member_id) ?? ''
-        await send({ title: `💊 ${m.name}${who ? ` till ${who}` : ''} ${st.left <= 0 ? 'är slut' : `räcker ${st.daysLeft === 0 ? 'bara idag' : `${st.daysLeft} dagar till`}`}`, body: m.note || `Dags att hämta ut ${m.unit === 'st' ? 'en ny ask' : m.unit === 'doser' ? 'en ny förpackning' : 'en ny flaska'}`, url: '/?tab=medicine' })
+        await send({ title: `💊 ${m.name}${who ? ` till ${who}` : ''} ${st.left <= 0 ? 'är slut' : `räcker ${st.daysLeft === 0 ? 'bara idag' : `${st.daysLeft} dagar till`}`}`, body: m.note || `Dags att hämta ut ${m.unit === 'st' ? 'en ny ask' : m.unit === 'doser' ? 'en ny förpackning' : 'en ny flaska'}`, url: '/?tab=medicine', kind: 'medicine' })
         await db.from('medicines').update({ notified_for: m.opened_on, notified_by: { ...by, [h.id]: m.opened_on } }).eq('id', m.id)
         log.push(`medicin ${m.name} ${h.name}`)
       }
@@ -226,9 +246,11 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
         const kid = nameOf(c.child_id) ?? 'Barnet'
         const toUs = withAnchor(c, next.date, '23:59') === (c.household_id === h.id)
         let other = c.other_label
+        let otherHome: string | null = null
         if (c.link_id) {
           const l = links?.find((x) => x.id === c.link_id)
           const otherId = l ? (l.a === h.id ? l.b : l.a) : null
+          otherHome = otherId ?? null
           const { data: oh } = otherId ? await db.from('households').select('name').eq('id', otherId).maybeSingle() : { data: null }
           if (oh?.name) other = oh.name
         }
@@ -238,7 +260,23 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
           const left = (pack ?? []).filter((x) => x.packed_for !== next.date)
           if (pack?.length) packTxt = left.length ? `🎒 Kvar att packa: ${left.slice(0, 4).map((x) => x.title).join(', ')}${left.length > 4 ? '…' : ''}` : '🎒 Allt är packat!'
         }
-        await send({ title: `🔁 Imorgon kl ${next.time} ${toUs ? `kommer ${kid} hem till er` : `åker ${kid} till ${other}`}`, body: toUs ? 'Dags att förbereda rummet och veckan' : packTxt, url: '/?tab=today' })
+        let arriveTxt = 'Dags att förbereda rummet och veckan'
+        if (toUs && otherHome) {
+          // Det som är bra att veta från det andra hemmet. Allt här får båda hemmen redan se i appen.
+          const back = localParts(localDay(next.date, -14)).date
+          const [{ data: meds }, { data: vab }, { data: pack }] = await Promise.all([
+            db.from('medicines').select('*').eq('household_id', otherHome).eq('member_id', c.child_id),
+            db.from('vab_days').select('day, kind').eq('child_id', c.child_id).gte('day', back).lte('day', next.date),
+            db.from('packing_items').select('title, packed_for').eq('household_id', otherHome).eq('child_id', c.child_id)
+          ])
+          const from = localDay(next.date), to = localDay(next.date, 7)
+          const week = (events ?? []).filter((e) => e.member_id === c.child_id).flatMap((e) => spans(e, from, to)
+            .filter(({ start: o }) => o >= from && (e.all_day || localParts(o).date > next.date || time(o) >= next.time))
+            .map(({ start }) => ({ start, title: e.title, all_day: e.all_day, category: e.category })))
+          const lines = handoverSummary({ meds: meds ?? [], vab: vab ?? [], pack: pack ?? [], leave: next.date, events: week })
+          if (lines.length) arriveTxt = lines.map((l) => `${l.icon} ${l.label}: ${l.text}`).join('\n')
+        }
+        await send({ title: `🔁 Imorgon kl ${next.time} ${toUs ? `kommer ${kid} hem till er` : `åker ${kid} till ${other}`}`, body: toUs ? arriveTxt : packTxt, url: '/?tab=today', kind: 'handover' })
         await db.from('custody').update({ notified_by: { ...by, [h.id]: next.date }, notified_for: next.date }).eq('id', c.id)
         log.push(`byte ${kid} ${h.name}`)
       }
@@ -260,7 +298,8 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
       if (items.length) lines.push(`📅 ${items.length} händelser: ${items.slice(0, 5).map((x) => x[1]).join(', ')}${items.length > 5 ? '…' : ''}`)
       else lines.push('📅 Inget inplanerat än')
       lines.push(`🍝 ${meals?.length ?? 0} av 7 middagar planerade`)
-      await send({ title: 'Veckan som kommer', body: lines.join('\n'), url: '/?tab=calendar' })
+      // Trycker man på notisen öppnas söndagsgenomgången
+      await send({ title: 'Veckan som kommer', body: lines.join('\n'), url: '/?tab=review', topic: 'calendar', kind: 'week' })
       await db.from('households').update({ last_week_push: todayLocal }).eq('id', h.id)
       log.push(`vecka ${h.name}`)
     }
@@ -274,11 +313,36 @@ async function run(body: Record<string, unknown>): Promise<string[]> {
       for (const r of vab ?? []) { if (!r.parent_id || !ownMembers?.some((m) => m.id === r.parent_id)) continue; byParent.set(r.parent_id, [...(byParent.get(r.parent_id) ?? []), r]) }
       for (const [pid, list] of byParent) {
         const days = list.map((r) => new Date(r.day + 'T12:00:00Z').toLocaleDateString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' }))
-        await send({ title: `Anmäl ${list.length} VAB-dag${list.length === 1 ? '' : 'ar'} till Försäkringskassan`, body: days.join(', '), url: '/?tab=vab', topic: 'vab.vab' }, pid)
+        await send({ title: `Anmäl ${list.length} VAB-dag${list.length === 1 ? '' : 'ar'} till Försäkringskassan`, body: days.join(', '), url: '/?tab=vab', topic: 'vab.vab', kind: 'vab' }, pid)
       }
       await db.from('households').update({ last_vab_push: todayLocal }).eq('id', h.id)
       if (byParent.size) log.push(`vab-påminnelse ${h.name}`)
     }
   }
+  if (!quiet) await weeklyBackup(todayLocal, hour, log).catch((e) => console.error('säkerhetskopia', e))
   return log
+}
+
+// Säkerhetskopia av alla tabeller varje måndag morgon till den privata mappen backups. De åtta senaste sparas.
+// Nycklar, koder och telefonernas notisadresser är inte med. Återställs med scripts/restore-backup.mjs.
+const KEEP_BACKUPS = 8
+async function weeklyBackup(day: string, hour: number, log: string[]) {
+  if (new Date(day + 'T12:00:00Z').getUTCDay() !== 1 || hour < 3) return
+  // Mappen skapas i databasändring 049. Finns den inte görs ingen kopia.
+  if ((await db.storage.getBucket('backups')).error) return
+  const box = db.storage.from('backups')
+  const { data: files, error } = await box.list('', { limit: 100, sortBy: { column: 'name', order: 'desc' } })
+  if (error || files?.some((f) => f.name === `${day}.json.gz`)) return
+  const tables: Record<string, unknown[]> = {}
+  for (const t of EXPORT_TABLES) {
+    const { data, error: e } = await readAll(() => db.from(t).select('*'))
+    if (e) { log.push(`säkerhetskopia: ${t} saknas (${e.message})`); continue }
+    tables[t] = data
+  }
+  const raw = new Blob([JSON.stringify({ made: new Date().toISOString(), tables })]).stream().pipeThrough(new CompressionStream('gzip'))
+  const { error: up } = await box.upload(`${day}.json.gz`, new Uint8Array(await new Response(raw).arrayBuffer()), { contentType: 'application/gzip' })
+  if (up) { log.push(`säkerhetskopia misslyckades: ${up.message}`); return }
+  const old = (files ?? []).filter((f) => /^\d{4}-\d\d-\d\d\.json\.gz$/.test(f.name)).slice(KEEP_BACKUPS - 1).map((f) => f.name)
+  if (old.length) await box.remove(old)
+  log.push(`säkerhetskopia ${day}`)
 }

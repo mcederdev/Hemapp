@@ -44,7 +44,7 @@ export default function Messages({ me, householdId, people, linked, guests = [],
     if (link) supabase.rpc('notify_linked', { link, msg, url: '/?tab=messages' })
     else supabase.rpc('notify_household', { msg, link: '/?tab=messages' })
   }
-  const remove = (m) => isMine(m) && confirm('Ta bort meddelandet?') && msgs.remove(m.id)
+  const remove = (m) => isMine(m) && msgs.drop(m.id, 'Meddelandet är borttaget')
 
   return (
     <div className={`messages ${compact ? 'compact' : ''}`}>

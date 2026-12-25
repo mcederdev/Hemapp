@@ -3,11 +3,13 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
 import { MEMBER_COLORS } from '../lib/defaults'
+import Hint from './Hint'
 import Sheet from './Sheet'
 import Icon from './Icon'
 import { getTheme, setTheme } from '../lib/theme'
 import { CustodyEditor } from './Custody'
 import { AvatarUpload, AccentPicker, PlacePicker, Guests, ExportData } from './FamilyExtras'
+import { PUSH_KINDS, morningHour, toggleKind } from '../lib/pushKinds'
 import { errorText } from '../lib/errors'
 import { pushSupport, currentSubscription, enablePush, disablePush } from '../lib/push'
 import { linkInviteVerdict, isMissingFunction } from '../lib/linkInvite'
@@ -63,7 +65,7 @@ export default function Family({ me, householdId, members, membersTable, househo
   return (
     <section>
       <h2><button type="button" className="link name-edit h2-edit" onClick={() => household && setHomeName(household.name || '')} aria-label="Ändra familjens namn">{household?.name || 'Familjen'} <span className="muted small">✏️</span></button></h2>
-      <Notifications me={me} household={household} households={households} />
+      <Notifications me={me} meRow={meRow} membersTable={membersTable} household={household} households={households} />
       <ThemePicker household={household} households={households} />
 
       <div className="card stack">
@@ -123,7 +125,7 @@ export default function Family({ me, householdId, members, membersTable, househo
           <ul className="list">
             {templates.rows.map((t) => (
               <li key={t.id}><span>{t.title}</span>
-                <button className="icon-btn" onClick={() => templates.remove(t.id)} aria-label="Ta bort">✕</button></li>
+                <button className="icon-btn" onClick={() => templates.drop(t.id, `${t.title} är borttagen`)} aria-label="Ta bort">✕</button></li>
             ))}
           </ul>
         </div>
@@ -161,7 +163,7 @@ export default function Family({ me, householdId, members, membersTable, househo
   )
 }
 
-function Notifications({ me, household, households }) {
+function Notifications({ me, meRow, membersTable, household, households }) {
   const support = pushSupport()
   const [on, setOn] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -192,7 +194,7 @@ function Notifications({ me, household, households }) {
             <button className={on ? '' : 'primary'} onClick={toggle} disabled={busy}>{on ? 'Stäng av notiser' : 'Slå på notiser'}</button>
             {on && <button onClick={test}>Skicka testnotis</button>}
           </div>
-          {household && (
+          {meRow && 'push_prefs' in meRow ? <PushPrefs meRow={meRow} membersTable={membersTable} household={household} /> : household && (
             <label className="row between">
               <span>Morgonsammanfattning kl</span>
               <select value={household.morning_push_hour} onChange={(e) => households.update(household.id, { morning_push_hour: Number(e.target.value) })} style={{ maxWidth: 100 }}>
@@ -204,6 +206,34 @@ function Notifications({ me, household, households }) {
       )}
       {msg && <p className="muted">{msg}</p>}
     </div>
+  )
+}
+
+// Egna val: när morgonnotisen kommer och vilka sorters notiser man vill ha. Gäller alla ens telefoner.
+function PushPrefs({ meRow, membersTable, household }) {
+  const [open, setOpen] = useState(false)
+  const prefs = meRow.push_prefs || {}
+  const save = (v) => membersTable.update(meRow.id, { push_prefs: v })
+  const hour = morningHour(prefs, household)
+  const off = prefs.off || []
+  return (
+    <>
+      <label className="row between">
+        <span>Din morgonsammanfattning</span>
+        <select value={hour ?? ''} onChange={(e) => save({ ...prefs, morning: e.target.value === '' ? null : Number(e.target.value) })} style={{ maxWidth: 110 }}>
+          <option value="">Ingen</option>
+          {[5, 6, 7, 8, 9, 10].map((h) => <option key={h} value={h}>kl {String(h).padStart(2, '0')}</option>)}
+        </select>
+      </label>
+      <button type="button" className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Dölj valen' : `Välj vilka notiser du får${off.length ? ` (${off.length} avstängda)` : ''}`}</button>
+      {open && (
+        <ul className="list push-kinds">
+          {PUSH_KINDS.map(([id, label, when]) => (
+            <li key={id}><label className="check grow"><input type="checkbox" checked={!off.includes(id)} onChange={() => save(toggleKind(prefs, id))} /><span>{label}{when && <span className="muted small"> · {when}</span>}</span></label></li>
+          ))}
+        </ul>
+      )}
+    </>
   )
 }
 
@@ -239,7 +269,7 @@ function SharedCustody({ members, householdId, linked, membersTable }) {
   const accept = async (e) => {
     e.preventDefault(); setMsg('')
     const { data: check, error: checkError } = await supabase.rpc('check_link_invite', { code: input })
-    if (checkError && !isMissingFunction(checkError)) return setMsg(checkError.message)
+    if (checkError && !isMissingFunction(checkError)) return setMsg(errorText(checkError))
     const verdict = linkInviteVerdict(check)
     if (verdict.error) return setMsg(verdict.error)
     if (verdict.warning && !confirm(verdict.warning)) return
@@ -256,7 +286,7 @@ function SharedCustody({ members, householdId, linked, membersTable }) {
   return (
     <div className="card stack">
       <h3 className="row"><Icon name="repeat" size={18} /> Delad vårdnad</h3>
-      <p className="muted small">Delas med det andra hemmet: barnets kalender, växelvisa schemat med byten och lov, packlistan, VAB, barnets medicin, den gemensamma bilen, sysslor ni markerar som delade och meddelanden mellan hemmen. Era egna: kalender, inköpslistor, middagar, ekonomi, lämna och hämta, övriga sysslor, stjärnor, rutiner och egna sjukdagar.</p>
+      <Hint id="custody">Delas med det andra hemmet: barnets kalender, växelvisa schemat med byten och lov, packlistan, VAB, barnets medicin, den gemensamma bilen, sysslor ni markerar som delade och meddelanden mellan hemmen. Era egna: kalender, inköpslistor, middagar, ekonomi, lämna och hämta, övriga sysslor, stjärnor, rutiner och egna sjukdagar.</Hint>
       {linked?.households.length > 0 && (
         <ul className="list">
           {linked.households.map((h) => (

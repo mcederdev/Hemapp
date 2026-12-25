@@ -246,8 +246,7 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
   const openCost = (c) => setForm({ ...c, amount: String(c.amount), paid: paidByUs(c) ? 'us' : 'them', note: c.note || '', odometer: c.odometer || '', every_months: c.every_months || null })
   const removeCost = (c) => {
     const k = kindOf(c.kind)
-    if (!confirm(c.every_months ? `Ta bort ${k.label.toLowerCase()} ${kr(c.amount)}? Den slutar också att komma ${repeatText(c.every_months)}.` : `Ta bort ${k.label.toLowerCase()} ${kr(c.amount)} (${prettyDay(c.day)})?`)) return false
-    costs.remove(c.id)
+    costs.drop(c.id, `${k.label} ${kr(c.amount)} är borttagen${c.every_months ? ' och kommer inte igen' : ''}`)
     return true
   }
   const saveCost = async (e) => {
@@ -383,7 +382,7 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
               })}
               {g.settlements.map((s) => (
                 <li key={s.id} className="muted small"><span>🤝 {prettyDay(s.day)}: {(s.from_household ? s.from_household === householdId : !isOwner) ? 'ni betalade' : `${otherName} betalade`} {kr(s.amount)}{monthsOf(s).length > 1 ? ` (${monthsOf(s).map(monthName).join(', ')})` : ''}</span>
-                  <button className="icon-btn" onClick={() => confirm('Ta bort regleringen?') && settlements.remove(s.id)} aria-label="Ta bort">✕</button></li>
+                  <button className="icon-btn" onClick={() => settlements.drop(s.id, 'Regleringen är borttagen')} aria-label="Ta bort">✕</button></li>
               ))}
             </CarMonth>
           ))}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
 import { expandEvents, dayList } from '../lib/events'
@@ -17,17 +17,21 @@ import { handoverTime } from '../lib/custody'
 import { custodyForDay, custodyStatus } from './Custody'
 import { guessCategory, rulePrefix } from '../lib/categories'
 import { shows } from '../lib/menu'
+import { offerUndo } from '../lib/undo'
 
 const WD = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön']
 
+// Dagen man kom till från en sökning, annars idag. Kvar tills sidan har ritats klart.
+const startDay = () => { try { return sessionStorage.getItem('calDay') || today() } catch { return today() } }
 export default function Calendar({ householdId, members, people, me, go, household, households, custody, linked, focus: who, setFocus: setWho }) {
   const rules = household?.category_rules || []
   const events = useTable('events', householdId, 'starts_at')
   const vab = useTable('vab_days', householdId, 'day')
   const [vabForm, setVabForm] = useState(null)
   const [opened, setOpened] = useState(null)
-  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) })
-  const [selected, setSelected] = useState(today())
+  const [month, setMonth] = useState(() => { const d = parseDay(startDay()); return new Date(d.getFullYear(), d.getMonth(), 1) })
+  const [selected, setSelected] = useState(startDay)
+  useEffect(() => { try { sessionStorage.removeItem('calDay') } catch { /* */ } }, [])
   const [showForm, setShowForm] = useState(false)
   const [editing, setEditing] = useState(null)
   const [importing, setImporting] = useState(false)
@@ -100,14 +104,15 @@ export default function Calendar({ householdId, members, people, me, go, househo
   const [removing, setRemoving] = useState(null)
   const removeEvent = (o) => {
     if (o.rrule) return setRemoving(o)
-    if (confirm(`Ta bort "${o.title}"?`)) events.remove(o.id)
+    events.drop(o.id, `${o.title} är borttagen`)
   }
   // Bara detta tillfälle: spara det som undantag
-  const removeOne = (o) => { events.update(o.id, { exdates: [...(o.exdates || []), o.start.toISOString()] }); setRemoving(null) }
+  const removeOne = (o) => { const was = o.exdates || []; events.update(o.id, { exdates: [...was, o.start.toISOString()] }); setRemoving(null); offerUndo(`${o.title} är borttagen den dagen`, () => events.update(o.id, { exdates: was })) }
   // Detta och framtida: låt upprepningen sluta dagen innan
   const removeFuture = (o) => {
-    if (isFirst(o)) { events.remove(o.id); return setRemoving(null) }
+    if (isFirst(o)) { events.drop(o.id, `${o.title} är borttagen`); return setRemoving(null) }
     events.update(o.id, { rrule: endBefore(o) })
+    offerUndo(`${o.title} slutar nu dagen innan`, () => events.update(o.id, { rrule: o.rrule }))
     setRemoving(null)
   }
 
@@ -207,7 +212,7 @@ export default function Calendar({ householdId, members, people, me, go, househo
           <div className="stack">
             <button onClick={() => removeOne(removing)}>Bara {removing.start.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'short' })}</button>
             <button onClick={() => removeFuture(removing)}>Detta och alla framtida</button>
-            <button className="danger" onClick={() => { events.remove(removing.id); setRemoving(null) }}>Alla tillfällen</button>
+            <button className="danger" onClick={() => { events.drop(removing.id, `Alla ${removing.title} är borttagna`); setRemoving(null) }}>Alla tillfällen</button>
           </div>
         </Sheet>
       )}
@@ -221,7 +226,7 @@ export default function Calendar({ householdId, members, people, me, go, househo
       ))}
       {!events.loading && upcoming.length === 0 && <p className="muted">Inget inplanerat.</p>}
 
-      {importing && <ImportSheet householdId={householdId} events={events} members={members} people={people || members} me={me} rules={rules} custody={custody} onClose={() => setImporting(false)} />}
+      {importing && <ImportSheet householdId={householdId} events={events} members={members} people={people || members} me={me} rules={rules} custody={custody} household={household} onClose={() => setImporting(false)} />}
     </section>
   )
 }

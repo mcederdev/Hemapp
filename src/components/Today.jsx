@@ -21,8 +21,11 @@ import QuickAdd from './QuickAdd'
 import Pickups from './Pickups'
 import PushCard from './PushCard'
 import Fold, { Movable, FoldProvider, useFoldOrder } from './Fold'
+import SearchSheet from './SearchSheet'
 import MedicineToday from './MedicineToday'
 import { shows } from '../lib/menu'
+import { offerReview } from '../lib/review'
+import { nowNext } from '../lib/nowNext'
 
 // Bygger dagens flöde: händelser och middag i tidsordning, med nu-linjen på rätt plats
 export function buildFlow({ events, day, dinner, now, focus, withDinner = true }) {
@@ -42,6 +45,19 @@ export function buildFlow({ events, day, dinner, now, focus, withDinner = true }
   return { allDay, flow: timed, d0 }
 }
 
+// Det viktigaste först: vad som pågår och vad som kommer härnäst
+function NowNext({ events, now, byId, go }) {
+  const { current, next, tomorrow } = nowNext(events, now)
+  if (!current && !next) return null
+  const who = (o) => (byId[o.member_id] ? <MemberTag member={byId[o.member_id]} size={20} /> : null)
+  return (
+    <button className="now-next" onClick={() => go('calendar')}>
+      {current && <span className="nn-row"><span className="nn-tag on">Nu</span>{who(current)}<span className="nn-title">{current.title}</span><span className="muted small">till {timeOf(current.end)}</span></span>}
+      {next && <span className="nn-row"><span className="nn-tag">{tomorrow ? 'Imorgon' : 'Härnäst'}</span>{who(next)}<span className="nn-title">{next.title}</span><span className="muted small">kl {timeOf(next.start)}</span></span>}
+    </button>
+  )
+}
+
 export default function Today({ householdId, members, people, go, me, focus, setFocus, custody, linked, household, guests }) {
   const events = useTable('events', householdId, 'starts_at')
   const chores = useTable('chores', householdId)
@@ -54,6 +70,7 @@ export default function Today({ householdId, members, people, go, me, focus, set
   const [picking, setPicking] = useState(false)
   const [shopFor, setShopFor] = useState(null)
   const [noteOpen, setNoteOpen] = useState(false)
+  const [searching, setSearching] = useState(false)
   const [showPast, setShowPast] = useState(false)
   const now = useNow()
   const byId = Object.fromEntries(members.map((m) => [m.id, m]))
@@ -101,18 +118,25 @@ export default function Today({ householdId, members, people, go, me, focus, set
   return (
     <section className="today">
       <header className="today-head">
+        <button className="search-btn" onClick={() => setSearching(true)} aria-label="Sök i hela appen"><Icon name="search" size={22} /></button>
         <h2>{greet}, {me.name}!{household?.theme?.season !== false && <span className="season"> {seasonEmoji(today())}</span>}</h2>
         <p className="muted cap">{d0.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       </header>
 
+      <NowNext events={events.rows.filter((e) => forFocus(focus, e.member_id))} now={now} byId={byId} go={go} />
       <FamilyStrip members={members} focus={focus} setFocus={setFocus} counts={overdue} extra={<NoteButton onClick={() => setNoteOpen(true)} />} />
       <Notes householdId={householdId} members={members} me={me} guests={guests} open={noteOpen} setOpen={setNoteOpen} />
-      <CustodyLine custody={(custody || []).filter((c) => forFocus(focus, c.child_id))} members={members} me={me} linked={linked} />
+      <CustodyLine custody={(custody || []).filter((c) => forFocus(focus, c.child_id))} members={members} me={me} linked={linked} household={household} />
+      {shows('review') && offerReview(t) && (
+        <button className="card review-card" onClick={() => go('review')}>
+          <span><strong>Planera veckan</strong><span className="muted small">Middagar, hämtning, sysslor och handling på några minuter</span></span><Icon name="chevron" size={18} />
+        </button>
+      )}
       <PushCard me={me} />
       <FoldProvider value={fold}>
       <div className="today-cards">
       {shows('medicine') && <MedicineToday householdId={householdId} members={members} people={people} me={me} custody={custody} focus={focus} />}
-      {shows('pickups') && <Pickups householdId={householdId} members={members} people={[...(people || members), ...(guests || []).map((g) => ({ ...g, role: 'guest', short: g.name.slice(0, 1).toUpperCase() }))]} me={me} custody={custody} events={events.rows} go={go} />}
+      {shows('pickups') && <Pickups householdId={householdId} members={members} people={[...(people || members), ...(guests || []).map((g) => ({ ...g, role: 'guest', short: g.name.slice(0, 1).toUpperCase() }))]} me={me} custody={custody} events={events.rows} household={household} go={go} />}
 
       {shows('meals') && <Movable id="dinner" className={shows('shopping') ? 'half' : ''}>
       <div className="hero">
@@ -206,6 +230,7 @@ export default function Today({ householdId, members, people, go, me, focus, set
       <QuickAdd householdId={householdId} members={members} me={me} household={household} />
       {shopFor && <ShopForDishes householdId={householdId} me={me} dishes={shopFor.dishes || shopFor} portions={shopFor.portions} onClose={() => setShopFor(null)} />}
       {recipe && <DishView householdId={householdId} dish={recipe} onClose={() => setRecipe(null)} onShop={(d, p) => { setRecipe(null); setShopFor({ dishes: [d], portions: p }) }} />}
+      {searching && <SearchSheet householdId={householdId} people={people || members} guests={guests} household={household} go={go} onClose={() => setSearching(false)} />}
       {picking && <Picker day={t} all={allDishes} onPick={setDinner} onClose={() => setPicking(false)} />}
     </section>
   )

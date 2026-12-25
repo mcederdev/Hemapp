@@ -49,6 +49,6 @@ for (const zone of ['UTC', 'Europe/Stockholm', 'America/New_York']) {
 }
 
 it('servern och appen har exakt samma filer', () => {
-  for (const f of ['rrule', 'custody', 'medicine', 'plans', 'yearly'])
+  for (const f of ['rrule', 'custody', 'medicine', 'plans', 'yearly', 'handover', 'exportTables'])
     expect(readFileSync(`supabase/functions/send-reminders/${f}.js`, 'utf8'), f).toBe(readFileSync(`src/lib/${f}.js`, 'utf8'))
 })

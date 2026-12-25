@@ -96,7 +96,7 @@ function Bills({ householdId, members, membersTable, go }) {
     if (sub && id !== b.id) subs.update(sub.id, { bill_id: id })
   }
   const subOf = (b) => subs.rows.find((s) => s.bill_id && s.bill_id === b.id)
-  const askRemove = (b) => (hasEarlier(b, month) ? setRemoving(b) : confirm(`Ta bort ${b.name}?`) && bills.remove(b.id))
+  const askRemove = (b) => (hasEarlier(b, month) ? setRemoving(b) : bills.drop(b.id, `${b.name} är borttagen`))
 
   return (
     <section>
@@ -155,7 +155,7 @@ function Bills({ householdId, members, membersTable, go }) {
         <Sheet title={`Ta bort ${removing.name}`} onClose={() => setRemoving(null)}>
           <div className="stack">
             <button className="primary" onClick={() => { endBill(bills, removing, month); setRemoving(null) }}>Från och med {monthName(month)}</button>
-            <button className="danger" onClick={() => { bills.remove(removing.id); setRemoving(null) }}>Alla månader, även äldre</button>
+            <button className="danger" onClick={() => { bills.drop(removing.id, `${removing.name} är borttagen ur alla månader`); setRemoving(null) }}>Alla månader, även äldre</button>
           </div>
         </Sheet>
       )}

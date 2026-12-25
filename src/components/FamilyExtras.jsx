@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import Hint from './Hint'
 import { supabase } from '../supabase'
 import { alertError, errorText } from '../lib/errors'
 import { ACCENTS, applyAccent } from '../lib/accent'
@@ -118,7 +119,7 @@ export function Guests({ guests, guestsTable }) {
   return (
     <div className="card stack">
       <h3 className="row"><Icon name="users" size={18} /> Gäster</h3>
-      <p className="muted small">Till exempel mormor och morfar. De ser kalendern, middagarna, lapparna och familjens meddelanden, och kan skriva lappar och meddelanden. De ser inte ekonomi, sysslor eller VAB.</p>
+      <Hint id="guests">Till exempel mormor och morfar. De ser kalendern, middagarna, lapparna och familjens meddelanden, och kan skriva lappar och meddelanden. De ser inte ekonomi, sysslor eller VAB.</Hint>
       {guests.length > 0 && (
         <ul className="list">{guests.map((g) => <li key={g.id}><span>👵 {g.name}</span><button className="chip" onClick={() => remove(g)}>Ta bort</button></li>)}</ul>
       )}
@@ -161,7 +162,7 @@ export function ExportData({ householdId, household }) {
   return (
     <div className="card stack">
       <h3>Exportera</h3>
-      <p className="muted small">Ladda ner en kopia av allt ni har lagt in, eller kalendern som .ics-fil som går att öppna i Kalender på iPhone.</p>
+      <Hint id="export">Ladda ner en kopia av allt ni har lagt in, eller kalendern som .ics-fil som går att öppna i Kalender på iPhone.</Hint>
       <div className="row wrap">
         <button onClick={json} disabled={busy}>{busy ? 'Hämtar…' : 'All data (.json)'}</button>
         <button onClick={ics}>Kalendern (.ics)</button>

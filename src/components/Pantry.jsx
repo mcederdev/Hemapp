@@ -65,7 +65,8 @@ export default function Pantry({ householdId, onOut }) {
     if (next) { setEdit(null); setNote(`${v.name} är tillagd.`); setScan(true); return }
     setEdit(edit.id || edit.code ? null : { ...blank(), place: edit.place })
   }
-  const out = (x) => { pantry.remove(x.id); if (confirm(`Lägga ${x.name} på Komplettera-listan?`)) onOut(x.name) }
+  // Slut: ligger direkt på Komplettera. Ångra tar tillbaka båda.
+  const out = (x) => pantry.drop(x.id, `${x.name} är slut och läggs på Komplettera`, () => onOut(x.name))
 
   return (
     <div className="mt">
@@ -79,8 +80,8 @@ export default function Pantry({ householdId, onOut }) {
           <div className="stack">
             <p><strong>{toCheck[0].name}</strong>{toCheck[0].qty ? ` · ${toCheck[0].qty}` : ''}<br /><span className="muted small">{PLACES.find((p) => p[0] === toCheck[0].place)?.[1]} · {toCheck[0].best_before ? bestBeforeText(toCheck[0].best_before, t) : `inlagd ${prettyDay(toCheck[0].created_at.slice(0, 10))}`}{toCheck.length > 1 ? ` · ${toCheck.length} kvar att kolla` : ''}</span></p>
             <button className="primary" onClick={() => answer(() => stillHere(toCheck[0]))}>Finns kvar</button>
-            <button onClick={() => answer(() => { onOut(toCheck[0].name); pantry.remove(toCheck[0].id) })}>Slut, lägg på Komplettera</button>
-            <button onClick={() => answer(() => pantry.remove(toCheck[0].id))}>Slut eller slängd, köp inte ny</button>
+            <button onClick={() => answer(() => out(toCheck[0]))}>Slut, lägg på Komplettera</button>
+            <button onClick={() => answer(() => pantry.drop(toCheck[0].id, `${toCheck[0].name} är borttagen`))}>Slut eller slängd, köp inte ny</button>
           </div>
         </Sheet>
       )}
@@ -133,7 +134,7 @@ export default function Pantry({ householdId, onOut }) {
             <button className="primary">{edit.id ? 'Spara' : 'Lägg till'}</button>
             {edit.code && !edit.id && <button type="button" onClick={(e) => save(e, true)}>Lägg till och skanna nästa</button>}
             {!edit.id && !edit.code && <p className="muted small">Formuläret är kvar så att du kan lägga in flera saker i rad.</p>}
-            {edit.id && <button type="button" className="danger" onClick={() => { pantry.remove(edit.id); setEdit(null) }}>Ta bort</button>}
+            {edit.id && <button type="button" className="danger" onClick={() => { pantry.drop(edit.id, `${edit.name} är borttagen`); setEdit(null) }}>Ta bort</button>}
           </form>
         </Sheet>
       )}

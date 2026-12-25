@@ -22,7 +22,7 @@ export default function Setup({ onDone }) {
     // Delad vårdnad: kolla koden innan hushållet skapas, så att det inte blir ett extra hushåll
     if (mode === 'link') {
       const { data: check, error: checkError } = await supabase.rpc('check_link_invite', { code })
-      if (checkError && !isMissingFunction(checkError)) return setMsg(checkError.message)
+      if (checkError && !isMissingFunction(checkError)) return setMsg(errorText(checkError))
       const verdict = linkInviteVerdict(check)
       if (verdict.error) return setMsg(verdict.error)
       if (verdict.warning && !confirm(verdict.warning)) {

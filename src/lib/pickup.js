@@ -1,6 +1,6 @@
 // Hämta och lämna samt krockar med jobb
 import { expandEvents } from './events.js'
-import { addDays } from './dates.js'
+import { addDays, iso } from './dates.js'
 import { withUs, isHandover, handoverTime } from './custody.js'
 
 const isSchool = (o) => o.category === 'skola' || /^(för)?skola|fritids/i.test(o.title || '')
@@ -34,6 +34,39 @@ export function vabCover(vab, childId, dayStr, school) {
   const skip = new Set(['hamta'])
   if (!school || first <= school.startHM) skip.add('lamna')
   return { parentIds: [...new Set(rows.map((r) => r.parent_id).filter(Boolean))], skip, from: first === '00:00' ? null : first }
+}
+
+// Den fasta veckan för lämna och hämta: { from: dagen den började gälla, barn: { lamna: { '1': person, … }, hamta: { … } } }, 1 = måndag.
+// Den gäller inte om personen jobbar just då, eller om någon redan har valts den dagen. Då frågar appen som vanligt.
+export function patternPerson(pattern, childId, day, kind, at, events) {
+  const id = pattern?.[childId]?.[kind]?.[new Date(`${day}T12:00`).getDay()]
+  return id && !busyAt(events, id, at) ? id : null
+}
+// Den fasta veckan som vanliga rader (samma form som tabellen pickups) för dagarna days
+export function patternRows({ pattern, pickups, events, kids, days }) {
+  const out = []
+  for (const kid of kids) {
+    if (!pattern?.[kid.id]) continue
+    for (const day of days) {
+      const s = schoolDay(events, kid.id, day)
+      if (!s) continue
+      for (const [kind, at] of [['lamna', s.start], ['hamta', s.end]]) {
+        if (pickups.some((p) => p.child_id === kid.id && p.day === day && p.kind === kind)) continue
+        const person = patternPerson(pattern, kid.id, day, kind, at, events)
+        if (person) out.push({ child_id: kid.id, day, kind, person_id: person, both_parents: false, pattern: true })
+      }
+    }
+  }
+  return out
+}
+// Nästa val när man trycker på en ruta i den fasta veckan: ingen, första föräldern, nästa … och runt igen
+export function cyclePattern(pattern, childId, kind, wd, parents) {
+  const now = pattern?.[childId]?.[kind]?.[wd] || null
+  const next = [null, ...parents.map((p) => p.id)]
+  const id = next[(next.indexOf(now) + 1) % next.length]
+  const days = { ...(pattern?.[childId]?.[kind] || {}) }
+  if (id) days[wd] = id; else delete days[wd]
+  return { from: iso(new Date()), ...(pattern || {}), [childId]: { ...(pattern?.[childId] || {}), [kind]: days } }
 }
 
 // Varningar för en dag: ingen ledig att lämna/hämta, vald person jobbar, bytet krockar med jobb
@@ -72,7 +105,7 @@ export function freeParent(events, parents, at) {
 
 // Schemakoll vid import: varningar som det nya schemat ger de närmaste 60 dagarna och som inte fanns förut.
 // plan kommer från planImport. drop = ska det som saknas i filen tas bort?
-export function importWarnings({ existing, plan, drop = true, kids, parents, pickups, vab, custody, me, from, nameOf, days = 60 }) {
+export function importWarnings({ existing, plan, drop = true, kids, parents, pickups, pattern, vab, custody, me, from, nameOf, days = 60 }) {
   const gone = new Set(drop ? plan.removed.map((e) => e.id) : [])
   const uids = new Set(plan.rows.map((r) => r.ics_uid))
   const after = [...existing.filter((e) => !gone.has(e.id) && !(e.ics_uid && uids.has(e.ics_uid) && e.household_id === me.household_id)), ...plan.rows.map((r) => ({ id: r.ics_uid, ...r }))]
@@ -83,7 +116,7 @@ export function importWarnings({ existing, plan, drop = true, kids, parents, pic
     const d = addDays(from, i)
     const handover = kids.flatMap((k) => { const c = cust(k.id); return c && isHandover(c, d) ? [{ kid: k, at: new Date(`${d}T${handoverTime(c, d)}`) }] : [] })
     const here = (kid) => { const c = cust(kid); return !c || withUs(c, me.household_id, d, '12:00') }
-    const warn = (list) => dayWarnings({ events: near(list, d), kids, parents, pickups, dayStr: d, here, handover, nameOf, vab })
+    const warn = (list) => dayWarnings({ events: near(list, d), kids, parents, pickups: [...pickups, ...patternRows({ pattern, pickups, events: near(list, d), kids, days: [d] })], dayStr: d, here, handover, nameOf, vab })
     const now = warn(after)
     if (!now.length) continue
     const old = new Set(warn(existing).map((w) => w.text))

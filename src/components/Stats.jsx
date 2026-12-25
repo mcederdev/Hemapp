@@ -205,7 +205,7 @@ function FoodSpend({ householdId, since }) {
       {spend.rows.length > 0 && (
         <ul className="list plain mt small">
           {[...spend.rows].reverse().slice(0, 5).map((r) => (
-            <li key={r.id} className="row between"><span className="muted">{r.day.slice(5).replace('-', '/')} {r.store || ''}</span><span className="row">{kr(r.amount)}<button className="icon-btn" onClick={() => confirm('Ta bort kvittot?') && spend.remove(r.id)} aria-label="Ta bort">✕</button></span></li>
+            <li key={r.id} className="row between"><span className="muted">{r.day.slice(5).replace('-', '/')} {r.store || ''}</span><span className="row">{kr(r.amount)}<button className="icon-btn" onClick={() => spend.drop(r.id, 'Kvittot är borttaget')} aria-label="Ta bort">✕</button></span></li>
           ))}
         </ul>
       )}

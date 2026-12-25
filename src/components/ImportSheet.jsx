@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
+import { KEEP_DAYS } from '../lib/fetchRows'
 import { parseIcs, planImport } from '../lib/ics'
 import { guessCategory } from '../lib/categories'
 import { importWarnings } from '../lib/pickup'
@@ -16,7 +17,9 @@ const when = (r) => `${prettyDay(dayOf(r.starts_at))}${r.all_day ? '' : ` ${new 
 const count = (n) => `${n} ${n === 1 ? 'händelse' : 'händelser'}`
 
 // Importera en .ics-fil: välj person och fil, se vad som ändras och spara sedan. Inget sparas förrän man tryckt på Importera.
-export default function ImportSheet({ householdId, events, members, people, me, rules, custody, onClose }) {
+// Det som är äldre än kalendern i appen (KEEP_DAYS) hoppas över, annars ser det ut som nytt
+const recent = (e) => e.rrule || +(e.end || e.start) > Date.now() - KEEP_DAYS * 86400000
+export default function ImportSheet({ householdId, events, members, people, me, rules, custody, household, onClose }) {
   const pickups = useTable('pickups', householdId, 'day')
   const vab = useTable('vab_days', householdId, 'day')
   const [member, setMember0] = useState(() => { const id = lastMember(); return members.some((m) => m.id === id) ? id : null })
@@ -38,14 +41,14 @@ export default function ImportSheet({ householdId, events, members, people, me, 
     setFile(parsed.length ? { name: f.name, parsed } : null)
   }
 
-  const plan = useMemo(() => file && planImport(file.parsed, events.rows, { householdId, memberId: member, takeNames, categoryOf: (t) => guessCategory(t, rules) }), [file, events.rows, member, takeNames])
+  const plan = useMemo(() => file && planImport(file.parsed.filter(recent), events.rows, { householdId, memberId: member, takeNames, categoryOf: (t) => guessCategory(t, rules) }), [file, events.rows, member, takeNames])
   // Schemakoll: lämningar, hämtningar och byten som krockar med det nya schemat men inte med det gamla
   const clashes = useMemo(() => {
     if (!plan) return []
     const kids = members.filter((m) => m.role === 'child')
     const parents = members.filter((m) => m.role !== 'child' && m.household_id === householdId)
-    return importWarnings({ existing: events.rows, plan, drop, kids, parents, pickups: pickups.rows, vab: vab.rows, custody, me, from: today(), nameOf: (id) => (people || members).find((m) => m.id === id)?.name || 'Någon' })
-  }, [plan, drop, pickups.rows, vab.rows, custody])
+    return importWarnings({ existing: events.rows, plan, drop, kids, parents, pickups: pickups.rows, pattern: household?.pickup_pattern, vab: vab.rows, custody, me, from: today(), nameOf: (id) => (people || members).find((m) => m.id === id)?.name || 'Någon' })
+  }, [plan, drop, pickups.rows, vab.rows, custody, household?.pickup_pattern])
 
   const nothing = plan && !plan.rows.length && !(drop && plan.removed.length)
   const save = async () => {

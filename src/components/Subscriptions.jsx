@@ -34,9 +34,10 @@ export default function Subscriptions({ householdId, members, household, househo
   // Med i räkningsfördelningen? Då finns en räkning som följer abonnemanget. Äldre månader ändras aldrig.
   const inSplit = (s) => !!s.bill_id && bills.rows.some((b) => b.id === s.bill_id && !b.ended_month)
   const remove = (s) => {
-    if (!confirm(`Ta bort ${s.name}?${inSplit(s) ? ' Det försvinner också ur räkningarna från den här månaden.' : ''}`)) return false
-    if (inSplit(s)) syncSubBill(bills, s, false, t)
-    subs.remove(s.id); return true
+    // Räkningen som hör till slutar först när det inte går att ångra längre
+    const split = inSplit(s)
+    subs.drop(s.id, `${s.name} är borttaget${split ? ', även ur räkningarna' : ''}`, () => { if (split) syncSubBill(bills, s, false, t) })
+    return true
   }
   const save = async (e) => {
     e.preventDefault()
