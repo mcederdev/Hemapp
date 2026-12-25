@@ -121,3 +121,31 @@ export function upcomingCosts(car, costs, t) {
   }).filter((c) => !planned.some((p) => p.kind === 'forsakring' && p.day.slice(0, 7) === c.day.slice(0, 7)))
   return [...planned, ...rep, ...tax, ...ins].sort((a, b) => a.day.localeCompare(b.day))
 }
+
+// ---- Kostnaderna månad för månad, och vilka månader som är reglerade ----
+// En reglering bär sina månader i anteckningen: "Reglerat · 2026-10, 2026-11".
+// Gamla regleringar utan månader räknas som att de täcker allt som låg före dem.
+export const monthsOf = (s) => (String(s?.note || '').match(/\d{4}-\d{2}/g) || [])
+export const settleNote = (months) => `Reglerat · ${[...months].sort().join(', ')}`
+
+export function carMonths(car, costs, settlements = [], t) {
+  const by = new Map()
+  const get = (ym) => { if (!by.has(ym)) by.set(ym, { ym, costs: [], settlements: [], total: 0 }); return by.get(ym) }
+  for (const c of costs) if (c.day <= t) { const g = get(c.day.slice(0, 7)); g.costs.push(c); g.total += Number(c.amount) }
+  const legacy = settlements.filter((s) => !monthsOf(s).length).map((s) => s.day).sort().pop() || null
+  for (const s of settlements) { const ms = monthsOf(s); get(ms.length ? ms.sort().pop() : s.day.slice(0, 7)).settlements.push(s) }
+  return [...by.values()].sort((a, b) => b.ym.localeCompare(a.ym)).map((g) => {
+    g.costs.sort((a, b) => b.day.localeCompare(a.day) || String(b.created_at).localeCompare(String(a.created_at)))
+    // Ägarhushållets perspektiv: positivt = det andra hushållet är skyldigt ägaren för just den här månaden
+    g.net = carBalance(car, g.costs)
+    g.by = settlements.filter((s) => monthsOf(s).includes(g.ym))
+    g.settled = g.by.length > 0 || (!!legacy && g.costs.length > 0 && g.costs.every((c) => c.day <= legacy))
+    // Har det tillkommit kostnader efter att månaden reglerades för sig?
+    const own = g.by.filter((s) => monthsOf(s).length === 1)
+    if (own.length === g.by.length && own.length) {
+      const paid = carBalance(car, [], own)
+      g.drift = Math.round((g.net + paid) * 100) / 100
+    } else g.drift = 0
+    return g
+  })
+}

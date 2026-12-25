@@ -818,3 +818,25 @@ button:active:not(:disabled) { transform: scale(.97); }
   .sk { animation: none !important; }
   button:active:not(:disabled) { transform: none; }
 }
+
+/* Bilens kostnader per månad: varje månad fälls ut på plats (princip 2), innehållet glider fram uppifrån (princip 5) */
+.car-month { background: var(--card); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; overflow: hidden; }
+.car-month-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: .7rem .85rem; background: none; border: 0; border-radius: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.car-month-head .grow { flex: 1; min-width: 0; }
+.car-month-head .cap { text-transform: capitalize; }
+.car-month .chev { display: inline-block; font-size: 1.3rem; line-height: 1; color: var(--muted); transition: transform .22s cubic-bezier(.2, .9, .25, 1.05); }
+.car-month.open .chev { transform: rotate(90deg); }
+.car-month-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .26s cubic-bezier(.2, .8, .2, 1); }
+.car-month.open .car-month-body { grid-template-rows: 1fr; }
+.car-month-body > div { min-height: 0; overflow: hidden; clip-path: inset(0 0 100% 0); transition: clip-path .26s cubic-bezier(.2, .8, .2, 1); }
+.car-month.open .car-month-body > div { clip-path: inset(0 0 0 0); }
+.car-month-foot { gap: 10px; padding: .6rem .85rem .75rem; border-top: 1px solid var(--line); }
+.car-month-foot > span { flex: 1; }
+.car-month-foot button.small { padding: .45rem .8rem; font-size: .85rem; white-space: nowrap; }
+.settled-tag { font-size: .75rem; font-weight: 600; padding: .15rem .55rem; border-radius: 99px; white-space: nowrap;
+  color: #1f7a45; color: light-dark(#1f7a45, #7ad3a1); background: color-mix(in srgb, #2fa866 16%, var(--card)); animation: ico-in .25s ease-out, pulse .35s ease-out .05s; }
+.car-month.settled .car-month-head strong:last-child { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  .car-month .chev, .car-month-body, .car-month-body > div { transition: none; }
+  .settled-tag { animation: none; }
+}
