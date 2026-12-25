@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
-import { today, prettyDay } from '../lib/dates'
-import { splitOvertime, overtimePay, rates, fmtH, reportDay, splitOb, obPay, OB_RATES, OB_RATES_FROM } from '../lib/overtime'
+import { today, prettyDay, monthName } from '../lib/dates'
+import { expandEvents } from '../lib/events'
+import { guessCategory } from '../lib/categories'
+import { splitOvertime, overtimePay, rates, fmtH, reportDay, splitOb, obPay, monthlyTotals, OB_RATES, OB_RATES_FROM } from '../lib/overtime'
 import Sheet from './Sheet'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
@@ -25,7 +27,7 @@ export function useOvertimeSettings(householdId, me) {
 }
 
 // Ekonomi → Övertid: allt som ska rapporteras, kalkylator och lön. Syns bara för den inloggade.
-export default function Overtime({ householdId, me }) {
+export default function Overtime({ householdId, me, household }) {
   const ot = useTable('overtime', householdId, 'starts_at')
   const { s, save, loading } = useOvertimeSettings(householdId, me)
   const [salary, setSalary] = useState('')
@@ -54,6 +56,15 @@ export default function Overtime({ householdId, me }) {
   }
   const preview = form?.from && form?.to ? (() => { const [st, en] = toRange(form.day, form.from, form.to); return splitOvertime(st, en, { freeDay: form.free, minMinutes: minOf(s) }) })() : null
   const rd = reportDay(t)
+
+  // Jobbpass ur schemat (mina, med tid, kategori jobb) från ett år bakåt till nästa månads slut
+  const events = useTable('events', householdId, 'starts_at')
+  const rules = household?.category_rules || []
+  const n0 = new Date(), from = new Date(n0.getFullYear() - 1, n0.getMonth(), 1), to = new Date(n0.getFullYear(), n0.getMonth() + 2, 1)
+  const jobs = events.rows.filter((e) => e.member_id === me.id && !e.all_day && (e.category || guessCategory(e.title, rules)) === 'jobb')
+  const shifts = expandEvents(jobs, from, to).filter((o) => o.start >= from)
+  const months = monthlyTotals(shifts, mine, s, minOf(s))
+  const monthKeys = Object.keys(months).sort().reverse()
 
   if (loading && !s) return <section><h2>Övertid</h2><p className="muted">Laddar…</p></section>
   if (!s?.salary || editSalary) {
@@ -89,6 +100,13 @@ export default function Overtime({ householdId, me }) {
         <div className="row between"><span>Annan tid, helg, ledig dag, aftnar</span><strong>{krx(r.other)}/h</strong></div>
         <p className="muted small">Lön {kr(s.salary)} / {s.div_day || 94} och / {s.div_other || 72}. Semestertillägg ingår. {minOf(s) ? 'Under 15 minuter i följd ersätts inte. ' : ''}<button className="link small" onClick={() => setEditSalary(true)}>Ändra lön</button></p>
       </div>
+
+      <h3 className="mt">OB och övertid per månad</h3>
+      {monthKeys.length === 0 && <p className="muted small">Inga jobbpass i kalendern än. Pass som har kategorin Jobb räknas in automatiskt.</p>}
+      <ul className="list ob-months">
+        {monthKeys.map((k) => <MonthRow key={k} k={k} x={months[k]} now={t.slice(0, 7)} defaultOpen={k <= t.slice(0, 7) && monthKeys.filter((m) => m <= t.slice(0, 7))[0] === k} />)}
+      </ul>
+      <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB.</p>
 
       <button className="wide mt" onClick={() => setObForm({ day: t, from: '', to: '' })}>🌙 Räkna ut OB och storhelgstillägg</button>
 
@@ -129,6 +147,24 @@ export default function Overtime({ householdId, me }) {
         </Sheet>
       )}
     </section>
+  )
+}
+
+// En månad: OB per sort och övertid. Tryck för att fälla ut på plats.
+function MonthRow({ k, x, now, defaultOpen }) {
+  const [open, setOpen] = useState(defaultOpen)
+  const obMin = x.enkel + x.kval + x.storhelg
+  const label = monthName(k + '-01')
+  return (
+    <li className="tap stack" onClick={() => setOpen(!open)} aria-expanded={open}>
+      <div className="row between"><strong>{label[0].toUpperCase() + label.slice(1)}{k > now ? ' · planerat' : k === now ? ' · hittills + planerat' : ''}</strong><strong>{kr(x.ob + x.ot)}</strong></div>
+      {!open && <span className="muted small">OB {kr(x.ob)}{x.otCount ? ` · övertid ${kr(x.ot)}` : ''}</span>}
+      {open && <div className="small ob-month">
+        {['enkel', 'kval', 'storhelg'].map((t) => <div key={t} className="row between"><span>{OB_LABEL[t]}: {fmtH(x[t])}</span><span>{krx(x[t] / 60 * OB_RATES[t])}</span></div>)}
+        <div className="row between"><strong>OB totalt {obMin ? fmtH(obMin) : ''} · {x.shifts} pass</strong><strong>{krx(x.ob)}</strong></div>
+        <div className="row between mt"><span>Övertid {x.otCount ? `${fmtH(x.otDay + x.otOther)} · ${x.otCount} st` : '–'}{x.otOther ? ` (annan tid ${fmtH(x.otOther)})` : ''}</span><span>{krx(x.ot)}</span></div>
+      </div>}
+    </li>
   )
 }
 

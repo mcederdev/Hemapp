@@ -840,3 +840,7 @@ button:active:not(:disabled) { transform: scale(.97); }
   .car-month .chev, .car-month-body, .car-month-body > div { transition: none; }
   .settled-tag { animation: none; }
 }
+.ob-months li { flex-direction: column; align-items: stretch; gap: 4px; }
+.ob-month { display: grid; gap: 4px; }
+@media (prefers-reduced-motion: no-preference) { .ob-month { animation: obReveal .18s ease-out; } }
+@keyframes obReveal { from { clip-path: inset(0 0 100% 0); opacity: .4; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
