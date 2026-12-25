@@ -98,3 +98,21 @@ function resolveOverrides(events) {
   }
   return out
 }
+
+// Källa för en UID, så att en import bara rör händelser från samma kalender
+// ("…@google.com" → "google.com", "1001008723_8958…" → "1001008723")
+const sourceOf = (uid) => (uid.includes('@') ? uid.split('@').pop() : uid.split(/[_/]/)[0])
+
+// Händelser från en tidigare import (samma person och källa) inom nya filens datumspann
+// som inte längre finns i filen, t.ex. en tur som bytts. Återkommande händelser rörs inte.
+export function staleImported(existing, parsed, memberId) {
+  const single = parsed.filter((p) => !p.rrule && p.uid)
+  if (!single.length) return []
+  const day0 = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
+  const from = day0(new Date(Math.min(...single.map((p) => p.start))))
+  const to = day0(new Date(Math.max(...single.map((p) => p.start)))); to.setDate(to.getDate() + 1)
+  const uids = new Set(parsed.map((p) => p.uid))
+  const sources = new Set(single.map((p) => sourceOf(p.uid)))
+  return existing.filter((e) => e.ics_uid && !e.rrule && (e.member_id || null) === (memberId || null) && !uids.has(e.ics_uid)
+    && sources.has(sourceOf(e.ics_uid)) && new Date(e.starts_at) >= from && new Date(e.starts_at) < to)
+}
