@@ -4,7 +4,7 @@ import { useTable } from '../useTable'
 import { today, prettyDay, monthName } from '../lib/dates'
 import { expandEvents } from '../lib/events'
 import { guessCategory } from '../lib/categories'
-import { splitOvertime, overtimePay, rates, fmtH, reportDay, splitOb, shiftOb, isLayover, tourKey, obPay, monthlyTotals, OB_RATES, OB_RATES_FROM } from '../lib/overtime'
+import { splitOvertime, overtimePay, rates, fmtH, reportDay, shiftOb, isLayover, tourKey, obPay, monthlyTotals, OB_RATES, OB_RATES_FROM } from '../lib/overtime'
 import Sheet from './Sheet'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
@@ -34,7 +34,6 @@ export default function Overtime({ householdId, me, household }) {
   const [editSalary, setEditSalary] = useState(false)
   const [form, setForm] = useState(null)
   const [showOld, setShowOld] = useState(false)
-  const [obForm, setObForm] = useState(null)
   const t = today()
   const mine = ot.rows.filter((r) => r.member_id === me.id)
   const open = mine.filter((r) => !r.reported_at).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
@@ -117,7 +116,7 @@ export default function Overtime({ householdId, me, household }) {
       <ul className="list ob-months">
         {monthKeys.map((k) => <MonthRow key={k} k={k} x={months[k]} now={t.slice(0, 7)} defaultOpen={k <= t.slice(0, 7) && monthKeys.filter((m) => m <= t.slice(0, 7))[0] === k} />)}
       </ul>
-      <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger varken obetald vila eller kvartstid OB.</p>
+      <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger varken obetald vila eller kvartstid OB. Per timme från {OB_RATES_FROM}: enkel {krx(OB_RATES.enkel)}, kvalificerad {krx(OB_RATES.kval)}, storhelg {krx(OB_RATES.storhelg)}.</p>
       {Object.keys(tours).length > 0 && <details className="small mt"><summary>Turregister ({Object.keys(tours).length})</summary>
         <ul className="list">{Object.entries(tours).sort().reverse().map(([name, v]) => <li key={name} className="tap" onClick={() => setTourForm({ name, ...v })}><span>{tourLabel(name)}</span><span className="muted">slut dag 1 {v.end1} · start dag 2 {v.start2}</span></li>)}</ul>
       </details>}
@@ -125,12 +124,9 @@ export default function Overtime({ householdId, me, household }) {
         <TourForm f={tourForm} setF={setTourForm} onSave={(v) => { save({ tours: { ...tours, [tourForm.name]: v } }); setTourForm(null) }} onRemove={tours[tourForm.name] ? () => { const n = { ...tours }; delete n[tourForm.name]; save({ tours: n }); setTourForm(null) } : null} />
       </Sheet>}
 
-      <button className="wide mt" onClick={() => setObForm({ day: t, from: '', to: '' })}>🌙 Räkna ut OB och storhelgstillägg</button>
 
       {done.length > 0 && <button className="link small mt" onClick={() => setShowOld(!showOld)}>{showOld ? 'Dölj rapporterad' : `Visa rapporterad övertid (${done.length})`}</button>}
       {showOld && <ul className="list">{done.map((x) => <Row key={x.id} x={x} s={s} onOpen={() => {}} />)}</ul>}
-
-      {obForm && <ObSheet f={obForm} setF={setObForm} />}
 
       {form && (
         <Sheet title={form.id ? 'Ändra övertid' : 'Övertid'} onClose={() => setForm(null)}>
@@ -214,30 +210,6 @@ function ObLines({ sp }) {
   </>
 }
 
-// Kalkylator för OB och storhelg på ett ordinarie pass. Sparar inget.
-function ObSheet({ f, setF }) {
-  const sp = f.from && f.to ? (() => { const [st, en] = toRange(f.day, f.from, f.to); return splitOb(st, en) })() : null
-  return (
-    <Sheet title="OB och storhelg" onClose={() => setF(null)}>
-      <div className="stack">
-        <p className="muted small">Fyll i ditt ordinarie pass, som det var schemalagt.</p>
-        <label className="field"><span className="muted small">Dag</span><input type="date" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} /></label>
-        <div className="row">
-          <label className="field"><span className="muted small">Från</span><input type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
-          <label className="field"><span className="muted small">Till</span><input type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
-        </div>
-        {sp && <div className="card small"><ObLines sp={sp} /></div>}
-        <p className="muted small">⚠️ Övertid ger aldrig OB eller storhelgstillägg. Tar du ett extrapass eller blir kvar 1–2 timmar räknas den tiden bara som övertid. Räkna den under ”Lägg till / räkna ut övertid”.</p>
-        <div className="card small">
-          <div className="row between"><span>Enkel (19–22 vardagar)</span><strong>{krx(OB_RATES.enkel)}/h</strong></div>
-          <div className="row between"><span>Kvalificerad (natt 22–06, helg fre 19–mån 07, klämdagar)</span><strong>{krx(OB_RATES.kval)}/h</strong></div>
-          <div className="row between"><span>Storhelg (påsk, pingst, midsommar, jul, nyår, 6 juni)</span><strong>{krx(OB_RATES.storhelg)}/h</strong></div>
-          <p className="muted small">Belopp från {OB_RATES_FROM}, semestertillägg ingår.</p>
-        </div>
-      </div>
-    </Sheet>
-  )
-}
 
 function Row({ x, s, onOpen }) {
   const sp = split(x, s)
