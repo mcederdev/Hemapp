@@ -6,6 +6,7 @@ import { MEMBER_COLORS } from '../lib/defaults'
 import Hint from './Hint'
 import Sheet from './Sheet'
 import Icon from './Icon'
+import Expand from './Expand'
 import { getTheme, setTheme } from '../lib/theme'
 import { CustodyEditor } from './Custody'
 import { AvatarUpload, AccentPicker, PlacePicker, Guests, ExportData } from './FamilyExtras'
@@ -14,7 +15,7 @@ import { errorText } from '../lib/errors'
 import { pushSupport, currentSubscription, enablePush, disablePush } from '../lib/push'
 import { linkInviteVerdict, isMissingFunction } from '../lib/linkInvite'
 
-export default function Family({ me, householdId, members, membersTable, household, households, linked, custody, custodyTable, custodyExc, guests, guestsTable }) {
+export default function Family({ me, householdId, members, membersTable, household, households, linked, custody, custodyTable, custodyExc, guests, guestsTable, extra }) {
   const [childName, setChildName] = useState('')
   const [adding, setAdding] = useState(false)
   const templates = useTable('chore_templates', householdId)
@@ -65,9 +66,8 @@ export default function Family({ me, householdId, members, membersTable, househo
   return (
     <section>
       <h2><button type="button" className="link name-edit h2-edit" onClick={() => household && setHomeName(household.name || '')} aria-label="Ändra familjens namn">{household?.name || 'Familjen'} <span className="muted small">✏️</span></button></h2>
-      <Notifications me={me} meRow={meRow} membersTable={membersTable} household={household} households={households} />
-      <ThemePicker household={household} households={households} />
-
+      {/* Varje inställning är en kort rad som växer ut på plats. Det man ändrar oftast ligger först. */}
+      <Expand title="Medlemmar" icon="users" summary={members.map((m) => m.name).join(', ')}>
       <div className="card stack">
         <h3>Medlemmar</h3>
         <ul className="list">
@@ -103,8 +103,20 @@ export default function Family({ me, householdId, members, membersTable, househo
         </ul>
         <button onClick={() => setAdding(true)}>+ Lägg till barn</button>
       </div>
+      </Expand>
+
+      <Expand title="Notiser" icon="bell" summary="Morgon och påminnelser">
+        <Notifications me={me} meRow={meRow} membersTable={membersTable} household={household} households={households} />
+      </Expand>
+      <Expand title="Utseende" icon="sun" summary={{ auto: 'Som telefonen', light: 'Ljust', dark: 'Mörkt' }[getTheme()] || ''}>
+        <ThemePicker household={household} households={households} />
+      </Expand>
+      <Expand title="Delad vårdnad" icon="repeat" summary={linked?.households.length ? linked.households.map((h) => h.name).join(', ') : 'Inte ihopkopplad'}>
+        <SharedCustody members={members} householdId={householdId} linked={linked} membersTable={membersTable} />
+      </Expand>
 
       {household && (
+        <Expand title="Bjud in förälder" icon="plus" summary={household.invite_code}>
         <div className="card stack">
           <h3>Bjud in den andra föräldern</h3>
           <p>Hen skapar ett konto i appen, väljer <em>Gå med i min familj</em> och skriver:</p>
@@ -112,14 +124,17 @@ export default function Family({ me, householdId, members, membersTable, househo
           <button className="link" onClick={() => confirm('Göra en ny kod? Den gamla slutar fungera. De som redan är med påverkas inte.') &&
             households.update(household.id, { invite_code: Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase() })}>Gör en ny kod</button>
         </div>
+        </Expand>
       )}
 
-      <SharedCustody members={members} householdId={householdId} linked={linked} membersTable={membersTable} />
-      <Guests guests={guests || []} guestsTable={guestsTable} />
-      <PlacePicker household={household} households={households} />
-      <ExportData householdId={householdId} household={household} />
-
+      <Expand title="Gäster" icon="users" summary={guests?.length ? `${guests.length} st` : 'Inga'}>
+        <Guests guests={guests || []} guestsTable={guestsTable} />
+      </Expand>
+      <Expand title="Väder" icon="sun" summary={household?.place_name || 'Ingen ort'}>
+        <PlacePicker household={household} households={households} />
+      </Expand>
       {templates.rows.length > 0 && (
+        <Expand title="Våra egna vanliga sysslor" icon="checks" summary={`${templates.rows.length} st`}>
         <div className="card stack">
           <h3>Våra egna vanliga sysslor</h3>
           <ul className="list">
@@ -129,6 +144,18 @@ export default function Family({ me, householdId, members, membersTable, househo
             ))}
           </ul>
         </div>
+        </Expand>
+      )}
+      <Expand title="Exportera" icon="bag" summary="Kopia av allt, kalender som .ics">
+        <ExportData householdId={householdId} household={household} />
+      </Expand>
+
+      {extra && (
+        <>
+          <h4 className="more-group settings-group">På den här telefonen</h4>
+          <ul className="list">{extra}</ul>
+          <p className="muted small">I testläget räknas inget du gör i statistiken eller i barnens stjärnor. Gäller bara den här telefonen.</p>
+        </>
       )}
 
       <button className="wide" onClick={() => supabase.auth.signOut()}>Logga ut</button>

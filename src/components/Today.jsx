@@ -111,6 +111,12 @@ export default function Today({ householdId, members, people, go, me, focus, set
     setPicking(false)
   }
 
+  // Rutor utan innehåll idag visas inte. En rad längre ner säger vad som är lugnt, så att inget verkar ha försvunnit.
+  const dayEmpty = !events.loading && allDay.length + flow.filter((x) => x.type === 'event').length === 0 && tomorrows.length === 0
+  const choresEmpty = !chores.loading && todo.length === 0 && doneToday.length === 0
+  const shopEmpty = !items.loading && !lists.loading && toBuy.length === 0 && otherLists.length === 0
+  const quiet = [dayEmpty && 'inget i kalendern', shows('chores') && choresEmpty && 'inga sysslor', shows('shopping') && shopEmpty && 'inget att handla'].filter(Boolean)
+
   const hour = now.getHours()
   const greet = hour < 10 ? 'God morgon' : hour < 17 ? 'Hej' : 'God kväll'
   const focusName = byId[focus]?.name
@@ -138,7 +144,7 @@ export default function Today({ householdId, members, people, go, me, focus, set
       {shows('medicine') && <MedicineToday householdId={householdId} members={members} people={people} me={me} custody={custody} focus={focus} />}
       {shows('pickups') && <Pickups householdId={householdId} members={members} people={[...(people || members), ...(guests || []).map((g) => ({ ...g, role: 'guest', short: g.name.slice(0, 1).toUpperCase() }))]} me={me} custody={custody} events={events.rows} household={household} go={go} />}
 
-      {shows('meals') && <Movable id="dinner" className={shows('shopping') ? 'half' : ''}>
+      {shows('meals') && <Movable id="dinner" className={shows('shopping') && !shopEmpty ? 'half' : ''}>
       <div className="hero">
         <div className="hero-label"><Icon name="food" size={16} /> Middag ikväll</div>
         <div className="hero-dish">{dinner ? dinner.dish : 'Inte bestämt än'}</div>
@@ -151,7 +157,7 @@ export default function Today({ householdId, members, people, go, me, focus, set
       </div>
       </Movable>}
 
-      <Fold id="day" onOpen={() => go('calendar')} title={<><Icon name="calendar" size={18} /> <strong>{focusName ? `${focusName}s dag` : 'Dagen'}</strong></>}
+      {!dayEmpty && <Fold id="day" onOpen={() => go('calendar')} title={<><Icon name="calendar" size={18} /> <strong>{focusName ? `${focusName}s dag` : 'Dagen'}</strong></>}
         summary={daySummary}>
         <ul className="list flush flow">
           {allDay.map((o) => <EventRow key={o.key} occ={o} day={d0} byId={byId} />)}
@@ -179,9 +185,9 @@ export default function Today({ householdId, members, people, go, me, focus, set
         </ul>
         {allDay.length + flow.filter((x) => x.type !== 'now').length === 0 && <p className="muted small pad">Inget i kalendern idag.</p>}
         {tomorrows.length > 0 && <p className="muted small pad">Imorgon: {tomorrows.map(shortLine).join(', ')}</p>}
-      </Fold>
+      </Fold>}
 
-      {shows('chores') && <Fold id="chores" onOpen={() => go('chores')} title={<><Icon name="checks" size={18} /> <strong>Under dagen</strong></>} count={todo.length}
+      {shows('chores') && !choresEmpty && <Fold id="chores" onOpen={() => go('chores')} title={<><Icon name="checks" size={18} /> <strong>Under dagen</strong></>} count={todo.length}
         summary={todo.length === 0 ? <span className="ok">✓ Inget kvar att göra{doneToday.length ? ` · ${doneToday.length} gjorda idag` : ''}</span>
           : <>{todo.length} att göra{late ? <span className="error"> · {late} sena</span> : ''}{doneToday.length ? ` · ${doneToday.length} gjorda` : ''}</>}>
         <ul className="list flush">
@@ -212,7 +218,7 @@ export default function Today({ householdId, members, people, go, me, focus, set
 
       <Soon householdId={householdId} go={go} />
 
-      {shows('shopping') && <Fold id="shop" className={shows('meals') ? 'half' : ''} onOpen={() => go('shopping')} title={<><Icon name="cart" size={18} /> <strong>Handla</strong></>} count={toBuy.length}
+      {shows('shopping') && !shopEmpty && <Fold id="shop" className={shows('meals') && !shopEmpty ? 'half' : ''} onOpen={() => go('shopping')} title={<><Icon name="cart" size={18} /> <strong>Handla</strong></>} count={toBuy.length}
         summary={toBuy.length === 0 ? <span className="ok">✓ Inget att handla</span> : prio.length ? `Prio: ${prio.map((i) => i.name).join(', ')}` : `${toBuy.length} varor på listan`}>
         {toBuy.length === 0 ? <p className="small pad muted">Inget att handla just nu.</p> : prio.length > 0 ? (
           <ul className="prio-list">
@@ -225,6 +231,7 @@ export default function Today({ householdId, members, people, go, me, focus, set
 
       </div>
       </FoldProvider>
+      {quiet.length > 0 && <p className="muted small quiet-line">✓ Lugnt idag: {quiet.length > 1 ? `${quiet.slice(0, -1).join(', ')} och ${quiet.at(-1)}` : quiet[0]}</p>}
       <button className="link small arrange-btn" onClick={() => fold.setArranging(!fold.arranging)}>{fold.arranging ? '✓ Klar med ordningen' : '↕ Ändra ordning på rutorna'}</button>
 
       <QuickAdd householdId={householdId} members={members} me={me} household={household} />

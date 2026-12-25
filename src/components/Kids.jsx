@@ -31,7 +31,7 @@ export default function Kids({ householdId, members, household, households, memb
   if (!kid) {
     return (
       <section>
-        <h2>Barnens sida</h2>
+        <h2 className="page-title">Barnens sida</h2>
         <p className="muted">Lägg till barnet under Familj först.</p>
         <button className="primary" onClick={() => go('family')}>Till Familj</button>
       </section>

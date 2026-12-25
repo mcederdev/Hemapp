@@ -15,7 +15,7 @@ export default function ChildInfo({ householdId, members, household, linked, cus
   const [kidId, setKidId] = useState(null)
   const [form, setForm] = useState(null) // { id?, kind, title, value, shared }
   const kid = kids.find((k) => k.id === kidId) || kids[0]
-  if (!kid) return <section><h2>Om barnet</h2><p className="muted">Lägg till ett barn under Familj först.</p></section>
+  if (!kid) return <section><h2 className="page-title">Om barnet</h2><p className="muted">Lägg till ett barn under Familj först.</p></section>
   const rows = info.rows.filter((r) => r.child_id === kid.id)
   // Delning är bara aktuellt för barn som också bor i ett annat hem i appen
   const otherHome = kid.household_id !== householdId || (custody || []).some((c) => c.child_id === kid.id && c.link_id) ? linked?.households?.[0] : null
@@ -30,7 +30,7 @@ export default function ChildInfo({ householdId, members, household, linked, cus
   const start = (kind = 'other', title = '') => setForm({ kind, title, value: '', shared: true })
   return (
     <section>
-      <h2>Om barnet</h2>
+      <h2 className="page-title">Om barnet</h2>
       {kids.length > 1 && <div className="seg mb">{kids.map((k) => <button key={k.id} className={k.id === kid.id ? 'active' : ''} onClick={() => setKidId(k.id)}>{k.name}</button>)}</div>}
       {kids.length === 1 && <div className="row mb"><MemberTag member={kid} size={30} /><strong>{kid.name}</strong></div>}
       {!ready && <p className="muted">Sidan går att använda när databasen är uppdaterad (049).</p>}

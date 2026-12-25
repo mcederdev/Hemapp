@@ -108,10 +108,39 @@ test('Sök öppnar kalendern på rätt dag', async ({ page }) => {
 test('Notiser: eget klockslag och avstängd sort sparas på en själv', async ({ page, db }) => {
   await page.addInitScript(() => { if (!('PushManager' in window)) window.PushManager = class {} })
   await open(page, 'family')
+  await page.getByRole('button', { name: /Notiser/ }).click()
   const pick = page.getByLabel('Din morgonsammanfattning')
   test.skip(await pick.count() === 0, 'webbläsaren stöder inte notiser här')
   await pick.selectOption('')
   await expect.poll(() => db.members[0].push_prefs).toEqual({ morning: null })
+})
+
+test('Färre sidor: Mer har fyra rader och Barnet har flikar (140)', async ({ page }) => {
+  await open(page, 'more')
+  await expect(page.locator('.more-list li')).toHaveCount(4)
+  await page.locator('.more-list li', { hasText: 'Barnet' }).click()
+  await expect(page.locator('.hub-tabs button')).toHaveText(['Stjärnor', 'Om barnet', 'Medicin', 'VAB'])
+  await page.locator('.hub-tabs button', { hasText: 'Medicin' }).click()
+  await expect(page.locator('.hub-tabs button.active')).toHaveText('Medicin')
+  // Tillbaka till Barnet öppnar samma flik igen
+  await page.locator('.tabs button', { hasText: 'Idag' }).click()
+  await page.locator('.tabs button', { hasText: 'Mer' }).click()
+  await page.locator('.more-list li', { hasText: 'Barnet' }).click()
+  await expect(page.locator('.hub-tabs button.active')).toHaveText('Medicin')
+  // Gamla länkar (t.ex. från en notis) hamnar rätt
+  await open(page, 'car')
+  await expect(page.locator('.hub-tabs button.active')).toHaveText('Bilen')
+  await expect(page.locator('.tabs button.active')).toHaveText(/Mer/)
+})
+
+test('Handla har två flikar och listorna hanteras från listväljaren (142)', async ({ page }) => {
+  await open(page, 'shopping')
+  await expect(page.locator('main .seg').first().locator('button')).toHaveText(['Lista', 'Hemma'])
+  await page.locator('main .seg button', { hasText: 'Hemma' }).click()
+  await expect(page.locator('main')).toContainText('Skafferi, kyl och frys')
+  await expect(page.locator('.fab')).toHaveCount(1)
+  await page.getByLabel('Inköpslista').selectOption('__manage')
+  await expect(page.getByRole('button', { name: '+ Ny lista' })).toBeVisible()
 })
 
 test.describe('utloggad', () => {

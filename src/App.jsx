@@ -13,7 +13,8 @@ import { onNewVersion, reloadNow } from './lib/newVersion'
 import { hideFabOnScroll } from './lib/motion'
 import { withInitials } from './components/MemberPicker'
 import { applyAccent } from './lib/accent'
-import { resolveMenu, SHORT, setMenuState, groupMore } from './lib/menu'
+import { resolveMenu, SHORT, setMenuState, hubOf, visibleParts, HUBS } from './lib/menu'
+import Hub from './components/Hub'
 import { linkState } from './lib/authError'
 import { checkPush } from './lib/push'
 import { isTest, setTest, testSince, removeTestData } from './lib/testmode'
@@ -101,7 +102,7 @@ function Home({ me }) {
     if (fromUrl) history.replaceState(null, '', '/')
     // Notisen om övertid öppnar Ekonomi → Övertid
     if (fromUrl === 'overtime') { localStorageSet('financeView', 'overtime'); fromUrl = 'finance' }
-    return fromUrl || localStorageGet('tab') || 'today'
+    return openPart(fromUrl || localStorageGet('tab') || 'today')
   })
   const members = useTable('members', me.household_id)
   const households = useTable('households', me.household_id)
@@ -117,7 +118,12 @@ function Home({ me }) {
   // Familjeremsan: vald person filtrerar Idag, Kalender och Sysslor
   const [focus, setFocusState] = useState(() => localStorageGet('focus') || null)
   const setFocus = (id) => { setFocusState(id); localStorageSet('focus', id || '') }
-  const pick = (id) => { if (id !== 'kitchen') localStorageSet('tab', id); setTab(id); window.scrollTo(0, 0) }
+  const pick = (id) => {
+    id = openPart(id)
+    if (HUBS[hubOf(id)]) localStorageSet(`hub:${hubOf(id)}`, id)
+    if (id !== 'kitchen') localStorageSet('tab', id)
+    setTab(id); window.scrollTo(0, 0)
+  }
   const household = households.rows[0]
   // Familjens ordning (Familj → Medlemmar), annars i den ordning de lades till
   const ord = household?.member_order || []
@@ -139,7 +145,10 @@ function Home({ me }) {
   setMenuState(myMenu)
   const TABS = [...menu.bar, { id: 'more', label: 'Mer', icon: 'menu' }]
   const MORE = menu.more
-  const active = TABS.some((t) => t.id === tab) ? tab : 'more'
+  const hub = hubOf(tab)
+  const active = TABS.some((t) => t.id === hub) ? hub : 'more'
+  // Delarna på samlingssidan. En dold del som öppnas från en notis eller länk visas ändå.
+  const parts = HUBS[hub] ? (visibleParts(hub).includes(tab) ? visibleParts(hub) : [...visibleParts(hub), tab]) : null
   const seen = lastSeen()
   const unread = tab === 'messages' ? 0 : messages.rows.filter((m) => m.author !== me.id && m.created_at > seen).length
   const badge = { messages: unread }
@@ -183,6 +192,41 @@ function Home({ me }) {
   }
   const testBar = test ? <div className="test-bar"><span>🧪 TESTLÄGE · räknas inte i statistiken</span><button onClick={toggleTest}>Avsluta</button></div> : null
 
+  const page = (
+    <ErrorBoundary key={tab}>
+    <Suspense fallback={<Skeleton />}>
+    {tab === 'today' && <Today {...props} />}
+    {tab === 'more' && (
+      <section>
+        <div className="row between"><h2>Mer</h2><button className="search-btn" onClick={() => setSearching(true)} aria-label="Sök i hela appen"><Icon name="search" size={22} /></button></div>
+        <ul className="list more-list">
+          {MORE.map((m) => (
+            <li key={m.id} className="tap" onClick={() => pick(m.id)}><span className="row"><Icon name={m.icon} /> {m.label}{badge[m.id] > 0 && <span className="count">{badge[m.id]}</span>}</span><Icon name="chevron" size={18} className="muted" /></li>
+          ))}
+        </ul>
+      </section>
+    )}
+    {tab === 'kids' && <Kids {...props} />}
+    {tab === 'shopping' && <Shopping {...props} />}
+    {tab === 'chores' && <Chores {...props} />}
+    {tab === 'calendar' && <Calendar {...props} />}
+    {tab === 'meals' && <Meals {...props} />}
+    {tab === 'finance' && <Finance {...props} />}
+    {tab === 'vab' && <Vab {...props} />}
+    {tab === 'stats' && <Stats {...props} />}
+    {tab === 'review' && <Review {...props} />}
+    {tab === 'childinfo' && <ChildInfo {...props} />}
+    {tab === 'reminders' && <Reminders {...props} />}
+    {tab === 'car' && <Car {...props} />}
+    {tab === 'medicine' && <Medicines {...props} />}
+    {tab === 'pickups' && <PickupsPage {...props} people={[...people, ...guestsT.rows.map((g) => ({ ...g, role: 'guest', short: g.name.slice(0, 1).toUpperCase() }))]} />}
+    {tab === 'messages' && <section><h2>Meddelanden</h2><Messages {...props} /></section>}
+    {tab === 'family' && <Family {...props} extra={<MoreSettings pick={pick} test={test} toggleTest={toggleTest} />} />}
+    {tab === 'menu' && <MenuEdit menu={myMenu} onChange={(m) => members.update(me.id, { menu: m })} />}
+    </Suspense>
+    </ErrorBoundary>
+  )
+
   if (tab === 'kitchen') return <div className={test ? 'testmode' : ''}>{testBar}{versionBar}{failedBar}<Kitchen {...props} onExit={() => pick('today')} /><SavedPulse /><UndoToast /></div>
 
   return (
@@ -191,46 +235,7 @@ function Home({ me }) {
       {versionBar}
       {offlineBar || failedBar}
       <main>
-        <ErrorBoundary key={tab}>
-        <Suspense fallback={<Skeleton />}>
-        {tab === 'today' && <Today {...props} />}
-        {tab === 'more' && (
-          <section>
-            <div className="row between"><h2>Mer</h2><button className="search-btn" onClick={() => setSearching(true)} aria-label="Sök i hela appen"><Icon name="search" size={22} /></button></div>
-            {groupMore(MORE).map(([name, list]) => (
-              <div key={name}>
-                <h4 className="more-group">{name}</h4>
-                <ul className="list">
-                  {list.map((m) => (
-                    <li key={m.id} className="tap" onClick={() => pick(m.id)}><span className="row"><Icon name={m.icon} /> {m.label}{badge[m.id] > 0 && <span className="count">{badge[m.id]}</span>}</span><Icon name="chevron" size={18} className="muted" /></li>
-                  ))}
-                  {name === 'Inställningar' && <MoreSettings pick={pick} test={test} toggleTest={toggleTest} />}
-                </ul>
-              </div>
-            ))}
-            {!groupMore(MORE).some(([n]) => n === 'Inställningar') && <><h4 className="more-group">Inställningar</h4><ul className="list"><MoreSettings pick={pick} test={test} toggleTest={toggleTest} /></ul></>}
-            <p className="muted small">I testläget räknas inget du gör i statistiken eller i barnens stjärnor. Gäller bara den här telefonen.</p>
-          </section>
-        )}
-        {tab === 'kids' && <Kids {...props} />}
-        {tab === 'shopping' && <Shopping {...props} />}
-        {tab === 'chores' && <Chores {...props} />}
-        {tab === 'calendar' && <Calendar {...props} />}
-        {tab === 'meals' && <Meals {...props} />}
-        {tab === 'finance' && <Finance {...props} />}
-        {tab === 'vab' && <Vab {...props} />}
-        {tab === 'stats' && <Stats {...props} />}
-        {tab === 'review' && <Review {...props} />}
-        {tab === 'childinfo' && <ChildInfo {...props} />}
-        {tab === 'reminders' && <Reminders {...props} />}
-        {tab === 'car' && <Car {...props} />}
-        {tab === 'medicine' && <Medicines {...props} />}
-        {tab === 'pickups' && <PickupsPage {...props} people={[...people, ...guestsT.rows.map((g) => ({ ...g, role: 'guest', short: g.name.slice(0, 1).toUpperCase() }))]} />}
-        {tab === 'messages' && <section><h2>Meddelanden</h2><Messages {...props} /></section>}
-        {tab === 'family' && <Family {...props} />}
-        {tab === 'menu' && <MenuEdit menu={myMenu} onChange={(m) => members.update(me.id, { menu: m })} />}
-        </Suspense>
-        </ErrorBoundary>
+        {parts ? <Hub hub={hub} part={tab} parts={parts} onPart={pick}>{page}</Hub> : page}
       </main>
       <nav className="tabs">
         {TABS.map((t) => (
@@ -247,13 +252,21 @@ function Home({ me }) {
   )
 }
 
+// En samlingssida (t.ex. Barnet) öppnas på den del man senast var på
+function openPart(id) {
+  if (!HUBS[id] || HUBS[id].some(([part]) => part === id)) return id
+  const parts = visibleParts(id), last = localStorageGet(`hub:${id}`)
+  return parts.includes(last) ? last : parts[0] || id
+}
+
 function localStorageGet(k) { try { return localStorage.getItem(k) } catch { return null } }
 function localStorageSet(k, v) { try { localStorage.setItem(k, v) } catch { /* ignoreras */ } }
 
-// Sista raderna under Inställningar på Mer
+// Sista raderna på Familj & inställningar: sådant som bara gäller den här telefonen eller en själv
 function MoreSettings({ pick, test, toggleTest }) {
   return (
     <>
+      <li className="tap" onClick={() => pick('kitchen')}><span className="row"><Icon name="home" /> Köksskärm (iPad)</span><Icon name="chevron" size={18} className="muted" /></li>
       <li className="tap" onClick={() => pick('menu')}><span className="row"><Icon name="menu" /> Anpassa menyn</span><Icon name="chevron" size={18} className="muted" /></li>
       <li className="tap" onClick={toggleTest}><span className="row">🧪 Testläge{test && <span className="count test-on">PÅ</span>}</span><span className="muted small">{test ? 'Avsluta' : 'Starta'}</span></li>
     </>
