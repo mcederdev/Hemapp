@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTable } from '../useTable'
 import { today, prettyDay, startOfWeek } from '../lib/dates'
-import { sickDayNumber, daysSince } from '../lib/vab'
+import { sickDayNumber, daysSince, uniqueDays, vabUsed, VAB_MAX } from '../lib/vab'
 import { MemberTag } from './MemberPicker'
 import { Check } from './Swipe'
 import VabForm from './VabForm'
@@ -30,7 +30,7 @@ export default function Vab({ householdId, members, people, me }) {
 
   const toggle = (r) => vab.update(r.id, { reported: !r.reported, reported_at: r.reported ? null : new Date().toISOString() })
   const markAll = (list) => list.forEach((r) => vab.update(r.id, { reported: true, reported_at: new Date().toISOString() }))
-  const thisYear = rows.filter((r) => r.day.startsWith(year))
+  const thisYear = rows.filter((r) => r.parent_id && r.day.startsWith(year)) // sjukdagar där ingen vabbade räknas inte
   const sum = (list) => list.reduce((s, r) => s + (Number(r.hours) || 0), 0)
 
   const Row = ({ r }) => {
@@ -79,16 +79,23 @@ export default function Vab({ householdId, members, people, me }) {
       {kids.length === 0 && <p className="muted">Lägg till barnet under Familj först.</p>}
 
       <div className="card vab-sum">
-        <div className="row between"><strong>{year}</strong><span className="muted small">{plural(thisYear.length)} · {fmt(sum(thisYear))} tim</span></div>
+        <div className="row between"><strong>{year}</strong><span className="muted small">{plural(uniqueDays(thisYear).length)} · {fmt(sum(thisYear))} tim</span></div>
         <div className="vab-parents">
           {parents.map((p) => {
             const mine = thisYear.filter((r) => r.parent_id === p.id)
             return (
               <div key={p.id} className="row"><MemberTag member={p} size={28} /><span className="grow">{p.name}</span>
-                <span className="small">{plural(mine.length)} · {fmt(sum(mine))} tim</span></div>
+                <span className="small">{plural(uniqueDays(mine).length)} · {fmt(sum(mine))} tim</span></div>
             )
           })}
         </div>
+        {kids.map((k) => { const used = vabUsed(rows, k.id, year); return (
+          <div key={k.id} className="mt">
+            <div className="row between small"><span>{k.name}</span><span className={used > VAB_MAX - 20 ? 'error' : 'muted'}>{fmt(used)} av {VAB_MAX} dagar uttagna, {fmt(Math.max(0, VAB_MAX - used))} kvar</span></div>
+            <div className="sm-meter"><i style={{ width: `${Math.min(100, (used / VAB_MAX) * 100)}%` }} /></div>
+          </div>
+        ) })}
+        {kids.length > 0 && <p className="muted small">Räknat på det ni lagt in här. Del av dag räknas som hos Försäkringskassan, i åttondelar till hel dag.</p>}
       </div>
 
       <div className="row between">

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTable } from '../useTable'
 import { today, addDays, prettyDay } from '../lib/dates'
 import { schoolDay, dayWarnings, freeParent, busyAt, vabCover } from '../lib/pickup'
-import { withUs, isHandover } from '../lib/custody'
+import { withUs, isHandover, handoverTime } from '../lib/custody'
 import { MemberTag } from './MemberPicker'
 import Sheet from './Sheet'
 import Fold from './Fold'
@@ -26,7 +26,7 @@ function usePlan({ householdId, members, people, me, custody, events, count }) {
   const who = (kid, day, kind) => pickups.rows.find((x) => x.child_id === kid.id && x.day === day && x.kind === kind)
 
   const days = Array.from({ length: count }, (_, i) => addDays(t, i)).map((d) => {
-    const handover = kids.flatMap((k) => { const c = cust(k.id); return c && isHandover(c, d) ? [{ kid: k, at: new Date(`${d}T${String(c.handover_time).slice(0, 5)}`) }] : [] })
+    const handover = kids.flatMap((k) => { const c = cust(k.id); return c && isHandover(c, d) ? [{ kid: k, at: new Date(`${d}T${handoverTime(c, d)}`) }] : [] })
     const rows = kids.filter((k) => hereOn(d)(k.id)).map((k) => { const s = schoolDay(events, k.id, d); return { kid: k, s, cover: s && vabCover(vab.rows, k.id, d, s) } }).filter((x) => x.s).map(({ kid, s, cover }) => ({
       kid,
       vab: cover && { ...cover, names: cover.parentIds.map((id) => byId[id]?.name).filter(Boolean) },

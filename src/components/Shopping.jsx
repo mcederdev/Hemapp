@@ -10,7 +10,7 @@ import Pantry from './Pantry'
 import Scanner from './Scanner'
 import { useBarcodes } from '../useBarcodes'
 import Icon from './Icon'
-import { checkOff } from '../lib/refill'
+import { checkOff, undoCheck } from '../lib/refill'
 import { pickSub, shows } from '../lib/menu'
 import { splitTyped, addToItem } from '../lib/qty'
 import { findActive, sectionFor, bySection } from '../lib/shopping'
@@ -22,7 +22,7 @@ export default function Shopping({ householdId, me, members }) {
   const pantry = useTable('pantry_items', householdId, 'best_before')
   const [listId, setListId] = useState(null)
   const [text, setText] = useState('')
-  const [rawView, setView] = useState('list')
+  const [rawView, setView] = useState(() => { try { const v = sessionStorage.getItem('shopView'); sessionStorage.removeItem('shopView'); return v || 'list' } catch { return 'list' } })
   const view = pickSub('shopping', rawView, ['list'], 'list') // list | home | lists
   const [groupBySection, setGroupBySection] = useState(true)
   const [adding, setAdding] = useState(false)
@@ -170,7 +170,7 @@ export default function Shopping({ householdId, me, members }) {
                 {done.map((i) => (
                   <SwipeRow key={i.id} onDelete={() => items.remove(i.id)}>
                     <span className="check">
-                      <Check checked onChange={() => items.update(i.id, { done: false })} label={`Ångra ${i.name}`} />
+                      <Check checked onChange={() => undoCheck(items, i, pantry)} label={`Ångra ${i.name}`} />
                       <span>{i.name}{i.qty && <span className="muted small"> · {i.qty}</span>}</span>
                     </span>
                   </SwipeRow>

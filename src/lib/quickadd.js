@@ -1,3 +1,6 @@
+import { splitTyped } from './qty.js'
+import { guessSection } from './sections.js'
+
 // Snabb inmatning: "Tandläkare Juhani tis 15–16" eller "mjölk, ägg, bröd".
 // Läser ut dag, klockslag, person och upprepning ur texten. Resten blir titeln.
 const p = (s) => new Date(s + 'T12:00:00')
@@ -74,9 +77,23 @@ export function parseQuick(text, { today, members = [] } = {}) {
   return out
 }
 
-// Vad blir det troligen? Händelse om det finns dag eller tid, varor om det är en uppräkning eller börjar med "köp".
-export function guessKind(text, parsed) {
-  if (/^\s*(köp|handla)\s/i.test(text) || parsed.items) return 'item'
-  if (parsed.date || parsed.time) return 'event'
+// Vanliga sysslor börjar med ett verb: "städa köket", "byt lakan", "ring mormor"
+const CHORE = /^\s*(städa|dammsuga?|tvätta|vik|vika|diska|damma|torka|byta?|vattna|klippa?|rensa|plocka|töm|tömma|gå ut med|ta ut|släng|slänga|sortera|panta|skotta|kratta|stryka?|putsa|mata|bädda|duka|fixa|laga|måla|montera|skruva|boka|avboka|ringa?|mejla|maila|skicka|svara|betala|beställa?|anmäla?|förnya|hämta ut|lämna in|lämna tillbaka|packa|leta|kolla)(?=\s|$)/i
+
+// Vad blir det troligen? Varor vid uppräkning, "köp …" eller en vara appen känner igen, händelse om det finns en tid,
+// syssla om det börjar med ett sysslo-verb. known(namn) = finns varan i familjens katalog?
+export function guessKind(text, parsed, known = () => false) {
+  if (/^\s*(köp|handla)\s/i.test(text)) return 'item'
+  const chore = CHORE.test(text)
+  if (parsed.items && !chore) return 'item'
+  if (parsed.time) return 'event'
+  if (chore || (parsed.repeat && !parsed.date)) return chore ? 'chore' : 'event'
+  if (parsed.date) return 'event'
+  const { name } = splitTyped(text)
+  if (known(name) || (name.split(/\s+/).length <= 3 && guessSection(name) !== 'Övrigt')) return 'item'
   return 'chore'
 }
+
+// Upprepningen för en syssla: { every, unit }. Sysslor kan inte hoppa över helgen, så vardagar blir varje dag.
+const CHORE_REPEAT = { daily: [1, 'day'], weekdays: [1, 'day'], weekly: [1, 'week'], biweekly: [2, 'week'], monthly: [1, 'month'], yearly: [12, 'month'] }
+export const choreRepeat = (repeat) => (CHORE_REPEAT[repeat] ? { every: CHORE_REPEAT[repeat][0], unit: CHORE_REPEAT[repeat][1] } : null)

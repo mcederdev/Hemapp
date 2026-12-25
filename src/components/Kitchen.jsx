@@ -33,19 +33,15 @@ export default function Kitchen({ householdId, members, people, me, onExit, cust
   const [recipe, setRecipe] = useState(false)
   const byId = Object.fromEntries(members.map((m) => [m.id, m]))
   useEffect(() => { document.documentElement.classList.add('kiosk'); return () => document.documentElement.classList.remove('kiosk') }, [])
-  // Helskärm (döljer webbläsarens adressrad) och håll skärmen vaken
+  // Helskärm (döljer webbläsarens adressrad). Skärmen hålls vaken av useWakeLock ovan.
   const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement
   const canFs = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)
   const [isFs, setIsFs] = useState(!!fsEl())
   useEffect(() => {
     const on = () => setIsFs(!!fsEl())
     document.addEventListener('fullscreenchange', on); document.addEventListener('webkitfullscreenchange', on)
-    let lock = null
-    const wake = () => { if (document.visibilityState === 'visible' && navigator.wakeLock) navigator.wakeLock.request('screen').then((l) => { lock = l }).catch(() => {}) }
-    wake(); document.addEventListener('visibilitychange', wake)
     return () => {
       document.removeEventListener('fullscreenchange', on); document.removeEventListener('webkitfullscreenchange', on)
-      document.removeEventListener('visibilitychange', wake); lock?.release().catch(() => {})
       if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {})
     }
   }, [])

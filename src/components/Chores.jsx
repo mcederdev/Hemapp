@@ -46,7 +46,8 @@ export async function createPlan(plans, chores, { title, every, unit, assigned_t
   const t = today()
   const rows = await plans.insert({ title, every, unit, assigned_to, stars, last_added: t })
   const plan = rows?.[0]
-  if (plan) await chores.insert({ title, assigned_to, stars, plan_id: plan.id, due_date: due || planDue({ unit, every }, t), fixed_day: !!due && unit !== 'day', repeat_every: every, repeat_unit: unit })
+  if (!plan) return null
+  return chores.insert({ title, assigned_to, stars, plan_id: plan.id, due_date: due || planDue({ unit, every }, t), fixed_day: !!due && unit !== 'day', repeat_every: every, repeat_unit: unit })
 }
 
 export default function Chores({ householdId, members, people, linked, me, focus: filter, setFocus: setFilter }) {

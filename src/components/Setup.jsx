@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../supabase'
+import { errorText } from '../lib/errors'
 
 export default function Setup({ onDone }) {
   const [name, setName] = useState('')
@@ -25,14 +26,14 @@ export default function Setup({ onDone }) {
     // Delad vårdnad: eget hushåll som kopplas till det som skickade koden
     if (!error && mode === 'link') {
       const r = await supabase.rpc('accept_link_invite', { code })
-      if (r.error) alert(`Familjen är skapad, men koden fungerade inte (${r.error.message}). Du kan skriva in den igen under Familj → Delad vårdnad.`)
+      if (r.error) alert(`Familjen är skapad, men koden fungerade inte (${errorText(r.error).replace(/\.$/, '')}). Du kan skriva in den igen under Familj → Delad vårdnad.`)
     }
     if (error) {
       if (error.code === '42501') {
         await supabase.auth.signOut()
         return
       }
-      return setMsg(error.message)
+      return setMsg(errorText(error))
     }
     onDone()
   }

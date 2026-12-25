@@ -60,9 +60,18 @@ export function reportDay(dayStr) {
 
 // ── OB och storhelg (§ 10 Mom 1 och Mom 1.5) ──────────────────────────────
 // Betalas bara för ordinarie arbetstid. Övertid (extrapass eller när man blir kvar) ger aldrig OB eller storhelg.
-// Belopp per timme från 2026-05-01, semestertillägg ingår. Uppdatera här när avtalet räknas upp.
-export const OB_RATES = { enkel: 24.54, kval: 54.76, storhelg: 123.06 }
-export const OB_RATES_FROM = '2026-05-01'
+// Belopp per timme, semestertillägg ingår. Nyaste perioden först. Lägg till en ny rad överst när avtalet räknas upp,
+// så räknas äldre månader kvar med sina egna belopp. Avtalsperioden går ut 2027-04-30.
+export const OB_PERIODS = [
+  { from: '2026-05-01', enkel: 24.54, kval: 54.76, storhelg: 123.06 },
+  { from: '2025-05-01', enkel: 23.82, kval: 53.20, storhelg: 119.53 }
+]
+const OB_KNOWN_UNTIL = '2027-04-30'
+export const OB_RATES = OB_PERIODS[0]
+// Beloppen som gällde en viss dag. Före den äldsta perioden används den äldsta (se obRateKnown).
+export const obRates = (dayStr) => OB_PERIODS.find((p) => dayStr >= p.from) || OB_PERIODS[OB_PERIODS.length - 1]
+// Vet vi beloppen för dagen? Annars är summan uppskattad.
+export const obRateKnown = (dayStr) => dayStr >= OB_PERIODS[OB_PERIODS.length - 1].from && dayStr <= OB_KNOWN_UNTIL
 
 const at = (dayStr, h) => new Date(`${dayStr}T${pad(h)}:00`)
 const shift = (dayStr, n) => plus(new Date(dayStr + 'T12:00'), n)
@@ -103,15 +112,20 @@ export function obKind(t) {
 }
 
 // Minuter per tillägg för ett ordinarie pass. skip = övertidsintervall [start, slut] som inte ger OB.
-// weight(t) ger andel av minuten som räknas (1 = arbete, 0,25 = kvartstid, 0 = obetald vila).
-export function splitOb(start, end, skip = [], weight = null) {
+// weight(t) ger andel av minuten som räknas (1 = arbete, 0,25 = kvartstid, 0 = obetald vila), marks = tider där den ändras.
+// Tillägget byter bara på hela timmar, så passet räknas i bitar fram till nästa timme eller gräns i stället för minut för minut.
+export function splitOb(start, end, skip = [], weight = null, marks = []) {
   const out = { enkel: 0, kval: 0, storhelg: 0 }
-  for (let t = new Date(start); t < end; t = new Date(t.getTime() + 60000)) {
-    if (skip.length && inAny(t, skip)) continue
-    const w = weight ? weight(t) : 1
-    if (!w) continue
-    const k = obKind(t)
-    if (k) out[k] += w
+  const cuts = [...skip.flat(), ...marks].map(Number).sort((a, b) => a - b)
+  const stop = Number(end)
+  for (let t = Number(start); t < stop;) {
+    const d = new Date(t)
+    const hour = t + 3600000 - (d.getMinutes() * 60000 + d.getSeconds() * 1000 + d.getMilliseconds())
+    const next = Math.min(stop, hour, cuts.find((c) => c > t) ?? Infinity)
+    const mins = Math.ceil((next - t) / 60000)
+    const w = skip.length && inAny(d, skip) ? 0 : weight ? weight(d) : 1
+    if (w) { const k = obKind(d); if (k) out[k] += w * mins }
+    t += mins * 60000
   }
   return out
 }
@@ -143,7 +157,7 @@ export function layoverParts(start, end, tour) {
 export function shiftOb(start, end, skip = [], tour = undefined) {
   if (tour === undefined || !isLayover(start, end)) return splitOb(start, end, skip)
   const parts = layoverParts(start, end, tour)
-  return splitOb(start, end, skip, (t) => { const p = parts.find(([a, b]) => t >= a && t < b); return p ? p[2] : 0 })
+  return splitOb(start, end, skip, (t) => { const p = parts.find(([a, b]) => t >= a && t < b); return p ? p[2] : 0 }, parts.flatMap(([a, b]) => [a, b]))
 }
 
 export const obPay = (sp, r = OB_RATES) => (sp.enkel * r.enkel + sp.kval * r.kval + sp.storhelg * r.storhelg) / 60
@@ -159,7 +173,7 @@ export function monthlyTotals(shifts, overtime, s, minMinutes = 15, tours = {}) 
     const lay = isLayover(sh.start, sh.end)
     const sp = shiftOb(sh.start, sh.end, skip.filter(([a, b]) => a < sh.end && b > sh.start), lay ? (tours[tourKey(sh.start, sh.title)] || null) : undefined)
     const x = m(ymd(sh.start).slice(0, 7))
-    x.enkel += sp.enkel; x.kval += sp.kval; x.storhelg += sp.storhelg; x.ob += obPay(sp); x.shifts++
+    x.enkel += sp.enkel; x.kval += sp.kval; x.storhelg += sp.storhelg; x.ob += obPay(sp, obRates(ymd(sh.start))); x.shifts++
     if (lay && !tours[tourKey(sh.start, sh.title)]) (x.missing ||= new Set()).add(sh.title)
   }
   for (const o of overtime) {

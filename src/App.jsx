@@ -13,6 +13,7 @@ import { withInitials } from './components/MemberPicker'
 import { applyAccent } from './lib/accent'
 import { resolveMenu, SHORT, setMenuState, groupMore } from './lib/menu'
 import { linkState } from './lib/authError'
+import { checkPush } from './lib/push'
 import { isTest, setTest, testSince, removeTestData } from './lib/testmode'
 
 // Flikarna laddas först när de öppnas, så att appen startar snabbare
@@ -99,6 +100,8 @@ function Home({ me }) {
   })
   const members = useTable('members', me.household_id)
   const households = useTable('households', me.household_id)
+  // Notiserna i den här telefonen: laga registreringen om den försvunnit
+  useEffect(() => { checkPush(me).catch(() => {}) }, [me.id])
   const linked = useLinked(me.household_id)
   setSharedLink(linked.households[0]?.link_id || null)
   const custodyRaw = useTable('custody', me.household_id)
@@ -121,7 +124,8 @@ function Home({ me }) {
   const all = withInitials(named(sorted(members.rows)))
   // Alla personer vi kan behöva visa namn för, även föräldrar i det andra hushållet
   const people = withInitials(named([...sorted(members.rows), ...linked.people.filter((p) => !members.rows.some((m) => m.id === p.id)).map((p) => ({ ...p, role: 'parent', linked: true }))]))
-  const props = { me, householdId: me.household_id, members: all, people, linked, custody: custody.rows, custodyTable: custodyRaw, custodyExc, membersTable: members, household, households, go: pick, guests: guestsT.rows, guestsTable: guestsT,
+  const meNow = members.rows.find((m) => m.id === me.id)
+  const props = { me: meNow ? { ...me, name: meNow.name } : me, householdId: me.household_id, members: all, people, linked, custody: custody.rows, custodyTable: custodyRaw, custodyExc, membersTable: members, household, households, go: pick, guests: guestsT.rows, guestsTable: guestsT,
     focus: all.some((m) => m.id === focus) ? focus : null, setFocus }
   useEffect(() => { applyAccent(household?.theme?.accent) }, [household?.theme?.accent])
   // Menyn enligt egna val (Mer → Anpassa menyn)
@@ -164,12 +168,6 @@ function Home({ me }) {
     }
     setTest(false)
   }
-  // Engångsnollning av statistiken (nov 2026): räkna allt från nu och nollställ mest köpta varor
-  useEffect(() => {
-    if (!household || household.stats_from) return
-    households.update(household.id, { stats_from: new Date().toISOString() })
-    supabase.from('item_catalog').update({ times_added: 0 }).eq('household_id', me.household_id).gt('times_added', 0).then(() => {})
-  }, [household?.id, household?.stats_from])
   const testBar = test ? <div className="test-bar"><span>🧪 TESTLÄGE · räknas inte i statistiken</span><button onClick={toggleTest}>Avsluta</button></div> : null
 
   if (tab === 'kitchen') return <div className={test ? 'testmode' : ''}>{testBar}{failedBar}<Kitchen {...props} onExit={() => pick('today')} /><SavedPulse /></div>

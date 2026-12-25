@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
 import { MemberTag } from './MemberPicker'
-import { today } from '../lib/dates'
+import { today, dayOf } from '../lib/dates'
 
 const QUICK = ['❤️', '👍', '😂', '🙏', '👏', '😘']
 export const seenKey = 'msgSeen'
@@ -12,7 +12,7 @@ export const lastSeen = () => { try { return localStorage.getItem(seenKey) || ''
 const when = (iso) => {
   const d = new Date(iso)
   const t = d.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
-  return iso.slice(0, 10) === today() ? t : `${d.toLocaleDateString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' })} ${t}`
+  return dayOf(iso) === today() ? t : `${d.toLocaleDateString('sv-SE', { weekday: 'short', day: 'numeric', month: 'short' })} ${t}`
 }
 
 // Meddelanden: inom familjen och med det kopplade hushållet (delad vårdnad)

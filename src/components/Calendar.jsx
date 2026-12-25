@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
-import { parseIcs, staleImported } from '../lib/ics'
 import { expandEvents, dayList } from '../lib/events'
 import { iso, today, parseDay, startOfWeek, addDays } from '../lib/dates'
-import MemberPicker from './MemberPicker'
+import ImportSheet from './ImportSheet'
+import { endBefore, isFirst } from '../lib/eventForm'
 import EventForm, { CategoryChips } from './EventForm'
 import EventRow from './EventRow'
 import Icon from './Icon'
@@ -13,6 +13,7 @@ import FamilyStrip, { forFocus } from './FamilyStrip'
 import DayColumns from './DayColumns'
 import VabForm from './VabForm'
 import { EventOvertime } from './Overtime'
+import { handoverTime } from '../lib/custody'
 import { custodyForDay, custodyStatus } from './Custody'
 import { guessCategory, rulePrefix } from '../lib/categories'
 import { shows } from '../lib/menu'
@@ -29,10 +30,8 @@ export default function Calendar({ householdId, members, people, me, go, househo
   const [selected, setSelected] = useState(today())
   const [showForm, setShowForm] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [importMember, setImportMember] = useState(null)
-  const [msg, setMsg] = useState('')
+  const [importing, setImporting] = useState(false)
   const [mode, setMode] = useState(() => { try { return localStorage.getItem('calMode') || 'week' } catch { return 'week' } })
-  const fileRef = useRef()
   const byId = Object.fromEntries((people || members).map((m) => [m.id, m]))
   // Växelvis boende: streck under dagarna barnet är hos oss
   const myCustody = (custody || []).filter((c) => byId[c.child_id] && forFocus(who, c.child_id))
@@ -59,38 +58,6 @@ export default function Calendar({ householdId, members, people, me, go, househo
   const now0 = parseDay(t); const in14 = new Date(now0); in14.setDate(in14.getDate() + 14)
   // Kommande: börjar idag eller senare och inte den dag som redan visas ovanför
   const upcoming = expandEvents(filtered, now0, in14).filter((o) => o.start >= now0 && iso(o.start) !== iso(selDate)).filter((o) => !(o.all_day && o.title.trim().toLowerCase() === 'dag2' && occ.some((x) => !x.all_day && x.start < o.start && x.end && x.end > o.start)))
-
-  const importFile = async (e) => {
-    const file = e.target.files[0]
-    if (!file) return
-    const parsed = parseIcs(await file.text())
-    if (parsed.length === 0) { setMsg('Hittade inga händelser i filen.'); return }
-    const rows = parsed.map((p) => ({
-      household_id: householdId, title: p.title, location: p.location, all_day: p.allDay,
-      starts_at: p.start.toISOString(), ends_at: p.end ? p.end.toISOString() : null,
-      ics_uid: p.uid, member_id: importMember, rrule: p.rrule, remind_minutes: p.allDay ? 0 : 30,
-      // Inställda tillfällen från filen + de som tagits bort här i appen
-      exdates: [...new Set([...(events.rows.find((e) => e.ics_uid === p.uid)?.exdates || []), ...p.exdates])]
-    }))
-    const { error } = await supabase.from('events').upsert(rows, { onConflict: 'household_id,ics_uid' })
-    // Kategorisera nya poster (ändrar inte poster som redan har en kategori)
-    if (!error) {
-      const byCat = {}
-      for (const p of parsed) { const c = guessCategory(p.title, rules); if (c && p.uid) (byCat[c] ||= []).push(p.uid) }
-      for (const [c, uids] of Object.entries(byCat)) await supabase.from('events').update({ category: c }).eq('household_id', householdId).in('ics_uid', uids).is('category', null)
-    }
-    const recurring = rows.filter((r) => r.rrule).length
-    // Pass som importerats tidigare för samma person men inte finns i nya filen (t.ex. en bytt tur)
-    const gone = error ? [] : staleImported(events.rows, parsed, importMember)
-    let removed = 0
-    if (gone.length && confirm(`${gone.length} ${gone.length === 1 ? 'händelse' : 'händelser'} från en tidigare import finns inte längre i filen:\n\n${gone.slice(0, 8).map((g) => `${new Date(g.starts_at).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' })} ${g.title}`).join('\n')}${gone.length > 8 ? '\n…' : ''}\n\nTa bort dem? Övertid du fyllt i sparas ändå.`)) {
-      const { error: e2 } = await supabase.from('events').delete().in('id', gone.map((g) => g.id))
-      if (!e2) removed = gone.length
-    }
-    setMsg(error ? error.message : `Importerade ${rows.length} händelser${recurring ? `, varav ${recurring} återkommande` : ''}${removed ? `, tog bort ${removed} som ändrats` : ''}.`)
-    fileRef.current.value = ''
-    events.reload()
-  }
 
   const pickDay = (key) => { setSelected(key); const d = parseDay(key); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)) }
   const shift = (n) => {
@@ -139,12 +106,8 @@ export default function Calendar({ householdId, members, people, me, go, househo
   const removeOne = (o) => { events.update(o.id, { exdates: [...(o.exdates || []), o.start.toISOString()] }); setRemoving(null) }
   // Detta och framtida: låt upprepningen sluta dagen innan
   const removeFuture = (o) => {
-    const first = new Date(o.starts_at)
-    if (o.start.getTime() <= first.getTime()) { events.remove(o.id); return setRemoving(null) }
-    const prev = new Date(o.start); prev.setDate(prev.getDate() - 1)
-    const until = iso(prev).replaceAll('-', '') + 'T235959'
-    const rule = o.rrule.split(';').filter((p) => !/^(UNTIL|COUNT)=/i.test(p)).join(';') + `;UNTIL=${until}`
-    events.update(o.id, { rrule: rule })
+    if (isFirst(o)) { events.remove(o.id); return setRemoving(null) }
+    events.update(o.id, { rrule: endBefore(o) })
     setRemoving(null)
   }
 
@@ -164,6 +127,7 @@ export default function Calendar({ householdId, members, people, me, go, househo
           <button key={m} className={mode === m ? 'active' : ''} onClick={() => switchMode(m)}>{l}</button>
         ))}
       </div>
+      <button className="link small import-btn" onClick={() => setImporting(true)}>⬆︎ Importera schema (.ics)</button>
 
       {mode !== 'month' && (
         <div className="strip">
@@ -203,7 +167,7 @@ export default function Calendar({ householdId, members, people, me, go, househo
         const kid = byId[c.child_id]; const other = custodyStatus(c, me, linked, selected, '12:00').other
         const after = custodyForDay([c], me, addDays(selected, 1))[0].here
         return <p key={c.id} className="small custody-day" style={{ '--c': kid.color }}>
-          {swap ? `🔁 Byte kl ${String(c.handover_time).slice(0, 5)}: ${kid.name} ${after ? 'kommer till oss' : `åker till ${other}`}` : `🏠 ${kid.name} är ${here ? 'hos oss' : `hos ${other}`}`}
+          {swap ? `🔁 Byte kl ${handoverTime(c, selected)}: ${kid.name} ${after ? 'kommer till oss' : `åker till ${other}`}` : `🏠 ${kid.name} är ${here ? 'hos oss' : `hos ${other}`}`}
         </p>
       })}
 
@@ -257,15 +221,7 @@ export default function Calendar({ householdId, members, people, me, go, househo
       ))}
       {!events.loading && upcoming.length === 0 && <p className="muted">Inget inplanerat.</p>}
 
-      <details className="card mt">
-        <summary>Importera .ics-fil</summary>
-        <div className="stack">
-          <p className="muted small">T.ex. ett schema från skolan eller en export från en annan kalender. Återkommande händelser följer med. Samma fil kan importeras igen, då uppdateras händelserna i stället för att dubbleras.</p>
-          <MemberPicker members={members} value={importMember} onChange={setImportMember} emptyLabel="Gäller hela familjen" />
-          <input ref={fileRef} type="file" accept=".ics,text/calendar" onChange={importFile} />
-          {msg && <p className="muted">{msg}</p>}
-        </div>
-      </details>
+      {importing && <ImportSheet householdId={householdId} events={events} members={members} people={people || members} me={me} rules={rules} custody={custody} onClose={() => setImporting(false)} />}
     </section>
   )
 }

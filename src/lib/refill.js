@@ -1,15 +1,44 @@
 import { shows } from './menu.js'
 import { guessSection } from './sections.js'
 
+// Vad en avbockning ändrade på andra ställen, så att det går att ångra helt. Sparas i telefonen så att det
+// håller även om appen startas om innan handlingen är klar.
+const KEY = 'checkUndo'
+const readUndo = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') } catch { return {} } }
+const writeUndo = (v) => { try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(v).slice(-100)))) } catch { /* */ } }
+
 // Bocka av en vara. Ligger samma vara i Komplettera (det som tagit slut hemma) försvinner den därifrån också.
 // Är det en skafferivara (mat som sparas hemma) läggs den i skafferiet, kylen eller frysen.
-export function checkOff(items, item, lists, pantry = null) {
+export async function checkOff(items, item, lists, pantry = null) {
   items.update(item.id, { done: true })
-  if (pantry && shows('shopping.pantry')) toPantry(pantry, item)
+  const undo = { refill: [] }
   const refill = lists.find((l) => l.is_refill)
-  if (!refill || item.list_id === refill.id) return
-  const n = item.name.trim().toLowerCase()
-  for (const x of items.rows) if (x.list_id === refill.id && !x.done && x.id !== item.id && x.name.trim().toLowerCase() === n) items.remove(x.id)
+  if (refill && item.list_id !== refill.id) {
+    const n = item.name.trim().toLowerCase()
+    for (const x of items.rows) if (x.list_id === refill.id && !x.done && x.id !== item.id && x.name.trim().toLowerCase() === n) {
+      undo.refill.push({ name: x.name, list_id: x.list_id, added_by: x.added_by ?? null, section: x.section ?? null, qty: x.qty ?? null })
+      items.remove(x.id)
+    }
+  }
+  const saved = pantry && shows('shopping.pantry') ? toPantry(pantry, item) : null
+  pending.set(item.id, saved)
+  if (saved) undo.pantry = await saved
+  writeUndo({ ...readUndo(), [item.id]: undo })
+}
+const pending = new Map()
+
+// Ångra bocken: varan är inte köpt, så det som lades i skafferiet tas bort och Komplettera får tillbaka sin rad
+export async function undoCheck(items, item, pantry = null) {
+  items.update(item.id, { done: false })
+  await pending.get(item.id)
+  const all = readUndo(), u = all[item.id]
+  if (!u) return
+  const { [item.id]: _, ...rest } = all
+  writeUndo(rest); pending.delete(item.id)
+  if (u.refill?.length) items.insert(u.refill)
+  if (!pantry || !u.pantry) return
+  if (u.pantry.added) pantry.remove(u.pantry.added)
+  else if (u.pantry.id) pantry.update(u.pantry.id, { best_before: u.pantry.best_before })
 }
 
 // Var varan hamnar hemma, och ungefär hur länge den håller (dagar). null = inte en skafferivara
@@ -31,12 +60,18 @@ export function pantryPlace(item) {
 }
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-function toPantry(pantry, item) {
+// Svarar vad som ändrades: { added: id } för en ny rad, { id, best_before } när en rad fick nytt datum (det gamla sparas)
+async function toPantry(pantry, item) {
   const p = pantryPlace(item)
-  if (!p) return
+  if (!p) return null
   const name = item.name.trim()
   const best_before = p.days ? addDays(p.days) : null
   const same = pantry.rows.find((x) => x.name.trim().toLowerCase() === name.toLowerCase())
-  if (same) { if (best_before && (!same.best_before || same.best_before < best_before)) pantry.update(same.id, { best_before }) }
-  else pantry.insert({ name: name.charAt(0).toUpperCase() + name.slice(1), place: p.place, best_before, ...(item.qty ? { qty: item.qty } : {}) })
+  if (same) {
+    if (!best_before || (same.best_before && same.best_before >= best_before)) return null
+    pantry.update(same.id, { best_before })
+    return { id: same.id, best_before: same.best_before || null }
+  }
+  const made = await pantry.insert({ name: name.charAt(0).toUpperCase() + name.slice(1), place: p.place, best_before, ...(item.qty ? { qty: item.qty } : {}) })
+  return made?.[0] ? { added: made[0].id } : null
 }

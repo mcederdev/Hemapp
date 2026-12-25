@@ -125,11 +125,13 @@ function nextArrival(c, me) {
   return addDays(n.date, c.every_days || 7)
 }
 
-// Nästa gång barnet åker från oss (packlistan gäller det bytet)
-export function nextLeave(c, me, linked) {
-  const s = custodyStatus(c, me, linked)
-  return s.here ? s.next.date : addDays(s.next.date, c.every_days || 7)
+// Nästa gång barnet åker från oss (packlistan gäller det bytet): { date, time }.
+// Är barnet borta nu är det bytet efter nästa, även när lov eller ett flyttat byte ändrar schemat.
+export function nextLeaveAt(c, me, linked, date, time) {
+  const s = custodyStatus(c, me, linked, date, time)
+  return s.here ? s.next : nextHandover(c, s.next.date, s.next.time)
 }
+export const nextLeave = (c, me, linked) => nextLeaveAt(c, me, linked).date
 
 const PACK_SUGGESTIONS = ['Kläder', 'Underkläder & strumpor', 'Pyjamas', 'Tandborste', 'Mediciner', 'Laddare', 'Skolväska & böcker', 'Gympapåse', 'Gosedjur', 'Surfplatta', 'Jacka & mössa', 'Läxor', 'Fritidsgrejer']
 
@@ -137,7 +139,7 @@ const PACK_SUGGESTIONS = ['Kläder', 'Underkläder & strumpor', 'Pyjamas', 'Tand
 export function PackingList({ child, custody, me, linked, items }) {
   const [text, setText] = useState('')
   const [editing, setEditing] = useState(false)
-  const leave = nextLeave(custody, me, linked)
+  const at = nextLeaveAt(custody, me, linked), leave = at.date
   const mine = (i) => i.household_id === me.household_id
   const list = items.rows.filter((i) => i.child_id === child.id && mine(i)).sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at))
   // Det som det andra hemmet packade med inför senaste bytet hit
@@ -154,7 +156,7 @@ export function PackingList({ child, custody, me, linked, items }) {
   const suggestions = PACK_SUGGESTIONS.filter((s) => !list.some((i) => i.title.toLowerCase() === s.toLowerCase()))
   return (
     <div className="stack">
-      <p className="muted small">Inför bytet {prettyDay(leave)} kl {String(custody.handover_time).slice(0, 5)} · {packed} av {list.length} packade. Bockarna nollställs av sig själva till nästa byte.</p>
+      <p className="muted small">Inför bytet {prettyDay(leave)} kl {at.time} · {packed} av {list.length} packade. Bockarna nollställs av sig själva till nästa byte.</p>
       <ul className="list">
         {list.map((i) => (
           <li key={i.id} className={i.packed_for === leave ? 'is-done' : ''}>

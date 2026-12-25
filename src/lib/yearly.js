@@ -43,3 +43,16 @@ export const REMINDER_SUGGESTIONS = [
   { emoji: '🛂', title: 'Pass eller ID-kort går ut', months: 0 },
   { emoji: '📺', title: 'Abonnemang: säga upp eller förhandla', months: 12 }
 ]
+
+// Ska en årlig påminnelse skickas till hushållet idag? Svarar nya notified_by i så fall, annars null.
+// Den skickas en gång när påminnelsetiden börjar (remind_days före) och en gång till på själva dagen.
+// notified_by = { hushåll: datum, 'hushåll:dag': datum }. Äldre rader har bara notified_for.
+export function reminderDue(r, household, today) {
+  const n = daysUntil(today, r.due_date)
+  const by = r.notified_by ?? {}
+  if (n > r.remind_days) return null
+  const early = by[household] === r.due_date || (r.notified_for === r.due_date && !Object.keys(by).length)
+  const day = by[`${household}:dag`] === r.due_date
+  if (early && !(n === 0 && !day)) return null
+  return { ...by, [household]: r.due_date, ...(n <= 0 ? { [`${household}:dag`]: r.due_date } : {}) }
+}

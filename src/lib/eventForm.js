@@ -1,6 +1,6 @@
 // Formuläret för en händelse: tider, upprepning och vad som ska sparas när en befintlig händelse ändras.
 import { iso, parseDay } from './dates.js'
-import { simpleRrule } from './rrule.js'
+import { simpleRrule, occurrences } from './rrule.js'
 
 const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 const daysBetween = (a, b) => Math.round((parseDay(iso(b)) - parseDay(iso(a))) / 86400000)
@@ -59,6 +59,28 @@ export function newEvent(form) {
 export function oneOccurrence(o, form) {
   const { starts, ends } = eventTimes(form.date, form.time, form.endTime, spanOf(o, form))
   return { ...common(form), starts_at: starts.toISOString(), ends_at: ends?.toISOString() || null, rrule: null }
+}
+
+// Serien slutar dagen före tillfället o
+export function endBefore(o) {
+  const prev = new Date(o.start); prev.setDate(prev.getDate() - 1)
+  return `${o.rrule.split(';').filter((p) => !/^(UNTIL|COUNT)=/i.test(p)).join(';')};UNTIL=${iso(prev).replaceAll('-', '')}T235959`
+}
+export const isFirst = (o) => o.start.getTime() <= new Date(o.starts_at).getTime()
+
+// Det här tillfället och alla framtida: den gamla serien slutar dagen innan (old) och en ny tar vid (fresh)
+export function fromHere(o, form) {
+  const { starts, ends } = eventTimes(form.date, form.time, form.endTime, spanOf(o, form))
+  let rrule = form.repeat === REPEAT_KEEP ? o.rrule : simpleRrule(form.repeat, form.until)
+  // "10 gånger" ska inte börja om från början
+  const count = form.repeat === REPEAT_KEEP && rrule.match(/COUNT=(\d+)/i)
+  if (count) {
+    const before = occurrences(new Date(o.starts_at), o.rrule, new Date(o.starts_at), o.start).length
+    rrule = rrule.replace(/COUNT=\d+/i, `COUNT=${Math.max(1, Number(count[1]) - before)}`)
+  }
+  const shift = daysBetween(o.start, parseDay(form.date))
+  const exdates = (o.exdates || []).filter((d) => new Date(d) > o.start).map((d) => { const x = new Date(d); x.setDate(x.getDate() + shift); return at(iso(x), 0, form.time).toISOString() })
+  return { old: { rrule: endBefore(o) }, fresh: { ...common(form), starts_at: starts.toISOString(), ends_at: ends?.toISOString() || null, rrule, ...(exdates.length ? { exdates } : {}) } }
 }
 
 // Hela händelsen eller serien. Seriens första dag flyttas lika många dagar som tillfället man ändrade,

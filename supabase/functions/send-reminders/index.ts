@@ -4,7 +4,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import webpush from 'npm:web-push@3.6.7'
 import { spans, localDay, dayLines } from './swedish.js'
 import { planDue } from './plans.js'
-import { nextBirthday, daysUntil } from './yearly.js'
+import { nextBirthday, daysUntil, reminderDue } from './yearly.js'
 import { nextHandover, withAnchor } from './custody.js'
 import { medicineStatus } from './medicine.js'
 
@@ -26,18 +26,31 @@ Deno.serve(async (req) => {
   webpush.setVapidDetails(s.vapid_subject || 'https://hemapp.vercel.app', s.vapid_public, s.vapid_private)
 
   const body = await req.json().catch(() => ({}))
+  // Svara direkt och gör jobbet i bakgrunden. Databasen väntar bara fem sekunder på svar, och en kall start tar ibland längre.
+  const work = run(body).then((log) => { if (log.length) console.log(log.join(' | ')) }).catch((e) => console.error('send-reminders', e))
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime
+  if (rt) rt.waitUntil(work); else await work
+  return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } })
+})
+
+async function run(body: Record<string, unknown>): Promise<string[]> {
   const now = new Date()
   const { date: todayLocal, hour, hm } = localParts(now)
   const log: string[] = []
   // Delade händelser (delad vårdnad) har en gemensam reminded_at. Inom samma körning får båda hushållen notisen.
   const sentThisRun = new Map<string, number>()
 
-  const { data: households } = await db.from('households').select('*')
+  // Det som behövs för att veta om ett hushåll alls ska ha något hämtas på en gång för alla
+  const quiet = !!(body.test || body.notify)
+  const [{ data: households }, { data: allSubs }, { data: allPlans }] = await Promise.all([
+    db.from('households').select('*'),
+    db.from('push_subscriptions').select('*'),
+    quiet || hour < 4 ? { data: [] } : db.from('chore_plans').select('*')
+  ])
   for (const h of households ?? []) {
     // Återkommande sysslor: lägg till nya när det är dags (efter kl 04)
-    if (!body.test && !body.notify && hour >= 4) {
-      const { data: plans } = await db.from('chore_plans').select('*').eq('household_id', h.id)
-      for (const pl of plans ?? []) {
+    if (!quiet && hour >= 4) {
+      for (const pl of (allPlans ?? []).filter((x) => x.household_id === h.id)) {
         const due = planDue(pl, todayLocal)
         if (!due) continue
         // Finns förra omgången kvar ogjord låter vi den ligga kvar i stället för att dubblera
@@ -50,11 +63,14 @@ Deno.serve(async (req) => {
       }
     }
 
-    const { data: subs } = await db.from('push_subscriptions').select('*').eq('household_id', h.id)
+    const subs = (allSubs ?? []).filter((x) => x.household_id === h.id)
     if (!subs?.length) continue
     // Den som dolt en sida eller undersida i menyn (members.menu.hidden) får inte notiser om den.
     // Ämnet tas från payload.topic, annars från sidan i url:en (?tab=...).
-    const { data: menus } = await db.from('members').select('id, menu').eq('household_id', h.id)
+    const [{ data: menus }, { data: links }] = await Promise.all([
+      db.from('members').select('id, name, menu').eq('household_id', h.id),
+      db.from('household_links').select('id, a, b').or(`a.eq.${h.id},b.eq.${h.id}`)
+    ])
     const hiddenFor = Object.fromEntries((menus ?? []).map((m) => [m.id, (m.menu?.hidden ?? []) as string[]]))
     const TAB_TOPIC: Record<string, string> = { overtime: 'finance.overtime' }
     const muted = (memberId: string, topic?: string) => {
@@ -66,10 +82,8 @@ Deno.serve(async (req) => {
       const tab = (payload.url ?? '').match(/tab=(\w+)/)?.[1]
       const topic = payload.topic ?? (tab ? TAB_TOPIC[tab] ?? tab : undefined)
       delete payload.topic
-      for (const sub of subs) {
-        if (onlyMember && sub.member_id !== onlyMember) continue
-        if (exceptMember && sub.member_id === exceptMember) continue
-        if (muted(sub.member_id, topic)) continue
+      const to = subs.filter((sub) => !(onlyMember && sub.member_id !== onlyMember) && !(exceptMember && sub.member_id === exceptMember) && !muted(sub.member_id, topic))
+      await Promise.all(to.map(async (sub) => {
         try {
           await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(payload))
         } catch (e) {
@@ -77,30 +91,30 @@ Deno.serve(async (req) => {
           if (code === 404 || code === 410) await db.from('push_subscriptions').delete().eq('id', sub.id)
           log.push(`push-fel ${code} ${String((e as { body?: string }).body ?? '').slice(0, 120)}`)
         }
-      }
+      }))
     }
 
     // Testnotis från appen
     if (body.test && body.member_id) {
-      await send({ title: 'Hemappen', body: 'Notiser fungerar! 🎉', url: '/' }, body.member_id)
+      await send({ title: 'Hemappen', body: 'Notiser fungerar! 🎉', url: '/' }, String(body.member_id))
       continue
     }
     // Notis till resten av familjen, t.ex. "Magnus har handlat"
     if (body.notify) {
-      if (body.household_id === h.id) await send({ title: String(body.title || 'Hemappen'), body: '', url: String(body.url || '/') }, undefined, body.member_id)
+      if (body.household_id === h.id) await send({ title: String(body.title || 'Hemappen'), body: '', url: String(body.url || '/') }, undefined, String(body.member_id ?? ''))
       continue
     }
 
     // Delad vårdnad: kopplade hushåll, delade barn och bilar
-    const { data: links } = await db.from('household_links').select('id, a, b').or(`a.eq.${h.id},b.eq.${h.id}`)
     const linkIds = (links ?? []).map((l) => l.id)
     const { data: shared } = linkIds.length ? await db.from('shared_children').select('child_id').in('link_id', linkIds) : { data: [] }
     const kidIds = [...new Set((shared ?? []).map((x) => x.child_id))]
     const inList = (ids: string[]) => ids.join(',')
-    const { data: events } = await db.from('events').select('*')
-      .or(`household_id.eq.${h.id}${kidIds.length ? `,member_id.in.(${inList(kidIds)})` : ''}`)
-    const { data: ownMembers } = await db.from('members').select('id, name').eq('household_id', h.id)
-    const { data: sharedKids } = kidIds.length ? await db.from('members').select('id, name').in('id', kidIds) : { data: [] }
+    const ownMembers = menus
+    const [{ data: events }, { data: sharedKids }] = await Promise.all([
+      db.from('events').select('*').or(`household_id.eq.${h.id}${kidIds.length ? `,member_id.in.(${inList(kidIds)})` : ''}`),
+      kidIds.length ? db.from('members').select('id, name').in('id', kidIds) : { data: [] }
+    ])
     const members = [...(ownMembers ?? []), ...(sharedKids ?? []).filter((k) => !ownMembers?.some((m) => m.id === k.id))]
     const nameOf = (id: string | null) => members.find((m) => m.id === id)?.name
 
@@ -123,8 +137,10 @@ Deno.serve(async (req) => {
     // Morgonsammanfattning
     if (hour >= h.morning_push_hour && h.last_morning_push !== todayLocal) {
       const todays = dayLines(events ?? [], localDay(todayLocal), localDay(todayLocal, 1))
-      const { data: chores } = await db.from('chores').select('title, assigned_to').eq('household_id', h.id).eq('done', false).lte('due_date', todayLocal)
-      const { data: meal } = await db.from('meal_plan').select('dish').eq('household_id', h.id).eq('day', todayLocal).maybeSingle()
+      const [{ data: chores }, { data: meal }] = await Promise.all([
+        db.from('chores').select('title, assigned_to').eq('household_id', h.id).eq('done', false).lte('due_date', todayLocal),
+        db.from('meal_plan').select('dish').eq('household_id', h.id).eq('day', todayLocal).maybeSingle()
+      ])
       const parts = []
       if (todays.length) parts.push(`📅 ${todays.sort().join(', ')}`)
       if (chores?.length) parts.push(`✅ ${chores.length} sysslor: ${chores.slice(0, 3).map((c) => c.title).join(', ')}${chores.length > 3 ? '…' : ''}`)
@@ -143,10 +159,11 @@ Deno.serve(async (req) => {
       for (const r of rems ?? []) {
         const n = daysUntil(todayLocal, r.due_date)
         // notified_by = { hushålls-id: datum } så att båda hushållen får bilens påminnelser
-        const by = r.notified_by ?? {}
-        if (n > r.remind_days || by[h.id] === r.due_date || (r.notified_for === r.due_date && !Object.keys(by).length)) continue
+        // Först en förvarning, sedan en gång till på själva dagen
+        const mark = reminderDue(r, h.id, todayLocal)
+        if (!mark) continue
         await send({ title: `${r.emoji} ${r.title} ${n < 0 ? 'har passerat' : when(n)}`, body: r.note || 'Tryck för att se påminnelsen', url: r.car_id ? '/?tab=car' : '/?tab=reminders', topic: r.car_id ? 'car' : 'reminders.reminders' })
-        await db.from('reminders').update({ notified_for: r.due_date, notified_by: { ...by, [h.id]: r.due_date } }).eq('id', r.id)
+        await db.from('reminders').update({ notified_for: r.due_date, notified_by: mark }).eq('id', r.id)
       }
       const { data: bdays } = await db.from('birthdays').select('*').eq('household_id', h.id)
       for (const b of bdays ?? []) {
@@ -166,7 +183,7 @@ Deno.serve(async (req) => {
         const { data: ots } = await db.from('overtime_settings').select('*').eq('household_id', h.id)
         for (const st of ots ?? []) {
           if (st.last_reminder === todayLocal.slice(0, 7)) continue
-          const { data: rows } = await db.from('overtime').select('starts_at, ends_at').eq('member_id', st.member_id).is('reported_at', null)
+          const { data: rows } = await db.from('overtime').select('starts_at, ends_at').eq('member_id', st.member_id).is('reported_at', null).lte('ends_at', now.toISOString())
           if (rows?.length) {
             const mins = rows.reduce((a, r) => a + (new Date(r.ends_at).getTime() - new Date(r.starts_at).getTime()) / 60000, 0)
             const hh = Math.floor(mins / 60), mm = Math.round(mins % 60)
@@ -263,5 +280,5 @@ Deno.serve(async (req) => {
       if (byParent.size) log.push(`vab-påminnelse ${h.name}`)
     }
   }
-  return new Response(JSON.stringify({ ok: true, log }), { headers: { 'Content-Type': 'application/json' } })
-})
+  return log
+}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './supabase'
+import { alertError } from './lib/errors'
 import { isTest, TEST_TABLES } from './lib/testmode'
 
 // Tabeller där delade barns rader från det andra hushållet också ska med.
@@ -136,10 +137,10 @@ export function useTable(table, householdId, order = 'created_at', where = null)
     const { data, error } = await supabase.from(table).insert(list).select()
     if (error) {
       if (offlineError(error)) return queueInsert(list)
-      alert(error.message)
+      alertError(error)
     }
     load()
-    return data
+    return error ? null : data
   }
   const queueInsert = (list) => {
     const withIds = list.map((v) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...v }))
@@ -147,27 +148,30 @@ export function useTable(table, householdId, order = 'created_at', where = null)
     setRows((r) => [...r, ...withIds])
     return withIds
   }
+  // update och remove svarar true när det gick (eller ligger i kö utan nät), insert ger raderna eller null
   const update = async (id, v0) => {
     // I testläget märks raden som test, utanför testläget blir den riktig igen
     const values = TEST_TABLES.includes(table) ? { ...v0, is_test: isTest() } : v0
     setRows((r) => r.map((x) => (x.id === id ? { ...x, ...values } : x)))
-    if (!navigator.onLine) return queue({ table, op: 'update', id, values })
+    if (!navigator.onLine) { queue({ table, op: 'update', id, values }); return true }
     const { error } = await supabase.from(table).update(values).eq('id', id)
     if (error) {
-      if (offlineError(error)) return queue({ table, op: 'update', id, values })
-      alert(error.message)
+      if (offlineError(error)) { queue({ table, op: 'update', id, values }); return true }
+      alertError(error)
     }
     load()
+    return !error
   }
   const remove = async (id) => {
     setRows((r) => r.filter((x) => x.id !== id))
-    if (!navigator.onLine) return queue({ table, op: 'delete', id })
+    if (!navigator.onLine) { queue({ table, op: 'delete', id }); return true }
     const { error } = await supabase.from(table).delete().eq('id', id)
     if (error) {
-      if (offlineError(error)) return queue({ table, op: 'delete', id })
-      alert(error.message)
+      if (offlineError(error)) { queue({ table, op: 'delete', id }); return true }
+      alertError(error)
     }
     load()
+    return !error
   }
 
   return { rows, loading, insert, update, remove, reload: load }

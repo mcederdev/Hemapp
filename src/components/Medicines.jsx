@@ -168,11 +168,6 @@ export default function Medicines({ householdId, members, custody, linked }) {
 
 const fmtN = (n) => String(Math.round(Number(n) * 10) / 10).replace('.', ',')
 
-// Medicin som snart tar slut, för "Snart" på Idag och köksskärmen
-export function lowMedicines(rows, t = today()) {
-  return rows.map((m) => ({ m, s: medicineStatus(m, t) })).filter(({ m, s }) => !(m.spare > 0) && s.daysLeft <= m.remind_days)
-}
-
 // Flaska för ml, sprayflaska för doser, ask för tabletter
 function Pack({ unit }) {
   if (unit === 'doser') return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M11 2h2v5h-2zM9 7h6v3H9zM7 10h10v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" /></svg>

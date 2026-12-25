@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { MemberTag } from './MemberPicker'
+import { uniqueDays } from '../lib/vab'
 
 // Statistik: hur ofta och av vad barnet varit sjukt, och hur VAB fördelas mellan er
 export default function VabStats({ rows, members }) {
@@ -22,17 +23,17 @@ export default function VabStats({ rows, members }) {
 
       {kids.map((k) => {
         const mine = vab.filter((r) => r.child_id === k.id)
-        const days = uniqueDays(mine)
-        const periods = toPeriods(days)
+        const sickDays = uniqueDays(mine)
+        const periods = toPeriods(sickDays)
         const longest = Math.max(0, ...periods.map((p) => p.length))
-        const byIll = count(mine, (r) => r.illness?.trim() || 'Okänt', days)
-        const months = Array.from({ length: 12 }, (_, i) => days.filter((d) => +d.slice(5, 7) === i + 1).length)
+        const byIll = count(mine, (r) => r.illness?.trim() || 'Okänt')
+        const months = Array.from({ length: 12 }, (_, i) => sickDays.filter((d) => +d.slice(5, 7) === i + 1).length)
         const max = Math.max(1, ...months)
         return (
           <div key={k.id} className="card">
             <div className="row"><MemberTag member={k} size={30} /><strong>{k.name} {year}</strong></div>
             <div className="stat-tiles">
-              <Tile n={days.length} label={days.length === 1 ? 'sjukdag' : 'sjukdagar'} />
+              <Tile n={sickDays.length} label={sickDays.length === 1 ? 'sjukdag' : 'sjukdagar'} />
               <Tile n={periods.length} label={periods.length === 1 ? 'gång' : 'gånger'} />
               <Tile n={longest} label="längsta (dagar)" />
             </div>
@@ -40,7 +41,7 @@ export default function VabStats({ rows, members }) {
             <h4 className="day">Per månad</h4>
             <div className="months">
               {months.map((n, i) => (
-                <div key={i} className="mcol" title={`${n} dagar`}>
+                <div key={i} className="mcol" title={days(n)}>
                   <span className="mval">{n || ''}</span>
                   <i style={{ height: `${(n / max) * 100}%`, background: k.color }} />
                   <span className="mlabel">{'JFMAMJJASOND'[i]}</span>
@@ -66,7 +67,7 @@ export default function VabStats({ rows, members }) {
       })}
 
       <div className="card">
-        <strong>Vem vabbade {year}</strong>{vab.some((r) => !r.parent_id) && <span className="muted small"> · {uniqueDays(vab.filter((r) => !r.parent_id)).length} sjukdagar utan VAB</span>}
+        <strong>Vem vabbade {year}</strong>{vab.some((r) => !r.parent_id) && <span className="muted small"> · {uniqueDays(vab.filter((r) => !r.parent_id)).length === 1 ? '1 sjukdag' : `${uniqueDays(vab.filter((r) => !r.parent_id)).length} sjukdagar`} utan VAB</span>}
         <div className="split-bar">
           {adults.map((a) => {
             const n = uniqueDays(vab.filter((r) => r.parent_id === a.id)).length
@@ -76,7 +77,7 @@ export default function VabStats({ rows, members }) {
         </div>
         {adults.map((a) => {
           const mine = vab.filter((r) => r.parent_id === a.id)
-          return <div key={a.id} className="row between small"><span className="row"><MemberTag member={a} size={22} /> {a.name}</span><span>{uniqueDays(mine).length} dagar · {fmt(sumHours(mine))} tim</span></div>
+          return <div key={a.id} className="row between small"><span className="row"><MemberTag member={a} size={22} /> {a.name}</span><span>{days(uniqueDays(mine).length)} · {fmt(sumHours(mine))} tim</span></div>
         })}
       </div>
 
@@ -86,8 +87,8 @@ export default function VabStats({ rows, members }) {
           {adults.map((a) => {
             const mine = sick.filter((r) => r.parent_id === a.id)
             if (!mine.length) return null
-            const ill = count(mine, (r) => r.illness?.trim() || 'Okänt', uniqueDays(mine))
-            return <div key={a.id} className="row between small mt"><span className="row"><MemberTag member={a} size={22} /> {a.name}</span><span>{uniqueDays(mine).length} dagar{ill[0] ? ` · mest ${ill[0][0].toLowerCase()}` : ''}</span></div>
+            const ill = count(mine, (r) => r.illness?.trim() || 'Okänt')
+            return <div key={a.id} className="row between small mt"><span className="row"><MemberTag member={a} size={22} /> {a.name}</span><span>{days(uniqueDays(mine).length)}{ill[0] ? ` · mest ${ill[0][0].toLowerCase()}` : ''}</span></div>
           })}
         </div>
       )}
@@ -99,7 +100,7 @@ function Tile({ n, label }) {
   return <div className="stat-tile"><strong>{n}</strong><span>{label}</span></div>
 }
 
-const uniqueDays = (list) => [...new Set(list.map((r) => r.day))].sort()
+const days = (n) => (n === 1 ? '1 dag' : `${n} dagar`)
 const sumHours = (list) => list.reduce((s, r) => s + (Number(r.hours) || 0), 0)
 const fmt = (n) => String(Math.round(n * 100) / 100).replace('.', ',')
 const fmtDay = (d) => new Date(d + 'T00:00').toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' })

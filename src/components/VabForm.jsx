@@ -64,6 +64,8 @@ export default function VabForm({ vab, events, members, me, initial, onClose }) 
     note: f.note.trim() || null, event_id: f.event_id
   })
   const nobody = f.parent_id === null
+  // Finns barnets dag redan? Då är det oftast den raden man vill ändra i stället.
+  const already = sick ? [] : vab.rows.filter((r) => (r.kind || 'vab') === 'vab' && r.id !== initial.id && r.child_id === f.child_id && r.day === f.day)
   const save = async (alsoTomorrow) => {
     if (f.parent_id === undefined) return alert('Välj vem som vabbade, eller "Ingen".')
     if (nobody) {
@@ -98,6 +100,8 @@ export default function VabForm({ vab, events, members, me, initial, onClose }) 
           <label className="field"><span className="muted small">Datum</span>
             <input type="date" value={f.day} onChange={(e) => { setTouched(false); set({ day: e.target.value }) }} required /></label>
         </div>
+
+        {already.length > 0 && <p className="error small vab-hint">{name(f.child_id) || 'Barnet'} har redan {already.map((r) => (r.parent_id ? `VAB med ${name(r.parent_id) || 'den andra vårdnadshavaren'}${r.full_day ? ' hela dagen' : r.start_time ? ` ${r.start_time.slice(0, 5)}–${(r.end_time || '').slice(0, 5)}` : ''}` : 'en sjukdag utan VAB')).join(' och ')} den här dagen. Ska den ändras, tryck på den i listan i stället.</p>}
 
         <div>
           <span className="muted small">{sick ? 'Vem är sjuk?' : 'Vem vabbade?'}</span>

@@ -1,5 +1,7 @@
 // Hämta och lämna samt krockar med jobb
 import { expandEvents } from './events.js'
+import { addDays } from './dates.js'
+import { withUs, isHandover, handoverTime } from './custody.js'
 
 const isSchool = (o) => o.category === 'skola' || /^(för)?skola|fritids/i.test(o.title || '')
 const hm = (d) => d.toTimeString().slice(0, 5)
@@ -66,4 +68,26 @@ export function dayWarnings({ events, kids, parents, pickups, dayStr, here, hand
 export function freeParent(events, parents, at) {
   const free = parents.filter((m) => !busyAt(events, m.id, at))
   return free.length === 1 ? free[0] : null
+}
+
+// Schemakoll vid import: varningar som det nya schemat ger de närmaste 60 dagarna och som inte fanns förut.
+// plan kommer från planImport. drop = ska det som saknas i filen tas bort?
+export function importWarnings({ existing, plan, drop = true, kids, parents, pickups, vab, custody, me, from, nameOf, days = 60 }) {
+  const gone = new Set(drop ? plan.removed.map((e) => e.id) : [])
+  const uids = new Set(plan.rows.map((r) => r.ics_uid))
+  const after = [...existing.filter((e) => !gone.has(e.id) && !(e.ics_uid && uids.has(e.ics_uid) && e.household_id === me.household_id)), ...plan.rows.map((r) => ({ id: r.ics_uid, ...r }))]
+  const cust = (kid) => (custody || []).find((c) => c.child_id === kid)
+  const near = (list, d) => { const a = new Date(`${addDays(d, -2)}T00:00`).toISOString(), b = new Date(`${addDays(d, 2)}T00:00`).toISOString(); return list.filter((e) => e.rrule || (new Date(e.starts_at).toISOString() < b && new Date(e.ends_at || e.starts_at).toISOString() >= a)) }
+  const out = []
+  for (let i = 0; i < days; i++) {
+    const d = addDays(from, i)
+    const handover = kids.flatMap((k) => { const c = cust(k.id); return c && isHandover(c, d) ? [{ kid: k, at: new Date(`${d}T${handoverTime(c, d)}`) }] : [] })
+    const here = (kid) => { const c = cust(kid); return !c || withUs(c, me.household_id, d, '12:00') }
+    const warn = (list) => dayWarnings({ events: near(list, d), kids, parents, pickups, dayStr: d, here, handover, nameOf, vab })
+    const now = warn(after)
+    if (!now.length) continue
+    const old = new Set(warn(existing).map((w) => w.text))
+    for (const w of now) if (!old.has(w.text)) out.push({ day: d, text: w.text })
+  }
+  return out
 }

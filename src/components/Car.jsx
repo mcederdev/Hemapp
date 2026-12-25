@@ -4,7 +4,7 @@ import { useTable } from '../useTable'
 import { today, prettyDay } from '../lib/dates'
 import { CAR_REMINDERS } from '../lib/yearly'
 import { swishUrl } from '../lib/swish'
-import { carBalance, CAR_KINDS, kindOf, carPlan, taxMonths, inspectionDue, remindersToChores, taxPayments, upcomingCosts, carMonths, monthsOf, settleNote } from '../lib/car'
+import { carBalance, CAR_KINDS, kindOf, carPlan, taxMonths, inspectionDue, remindersToChores, taxPayments, upcomingCosts, carMonths, monthsOf, settleNote, shareOn, changeShare } from '../lib/car'
 import { confirmSaved } from '../lib/motion'
 import { custodyStatus } from './Custody'
 import Sheet, { Fab } from './Sheet'
@@ -18,11 +18,11 @@ const kr = (n) => `${Math.round(n).toLocaleString('sv-SE')} kr`
 const monthName = (ym) => { const [y, m] = ym.split('-').map(Number); const n = new Date(y, m - 1, 1).toLocaleDateString('sv-SE', { month: 'long' }); return y === new Date().getFullYear() ? n : `${n} ${y}` }
 
 // En månad med bilkostnader som fälls ut på plats. Rubriken visar summan och om månaden är reglerad.
-function CarMonth({ g, open, onToggle, isOwner, otherName, onSettle, onUnsettle, children }) {
-  const net = g.net * (isOwner ? 1 : -1)
+function CarMonth({ g, open, onToggle, isOwner, otherName, swish, onSettle, onUnsettle, children }) {
+  const net = g.left * (isOwner ? 1 : -1)
   const title = monthName(g.ym)
   const owes = Math.abs(net) < 1 ? 'Inget att dela den här månaden' : net > 0 ? `${otherName} ska betala er ${kr(net)}` : `Ni ska betala ${otherName} ${kr(-net)}`
-  const drift = g.drift * (isOwner ? 1 : -1)
+  const rest = g.settled && Math.abs(net) >= 1
   return (
     <div className={`car-month ${open ? 'open' : ''} ${g.settled ? 'settled' : ''}`}>
       <button className="car-month-head" onClick={onToggle} aria-expanded={open}>
@@ -31,7 +31,7 @@ function CarMonth({ g, open, onToggle, isOwner, otherName, onSettle, onUnsettle,
           <strong className="cap">{title}</strong>
           <span className="muted small"> · {g.costs.length} {g.costs.length === 1 ? 'kostnad' : 'kostnader'}</span>
         </span>
-        {g.settled && <span key="ok" className="settled-tag">✓ Reglerad</span>}
+        {g.settled && (rest ? <span key="rest" className="settled-tag rest">{kr(Math.abs(net))} kvar</span> : <span key="ok" className="settled-tag">✓ Reglerad</span>)}
         <strong>{kr(g.total)}</strong>
       </button>
       <div className="car-month-body" inert={!open}>
@@ -39,10 +39,12 @@ function CarMonth({ g, open, onToggle, isOwner, otherName, onSettle, onUnsettle,
           <ul className="list flush">{children}</ul>
           {g.costs.length > 0 && (
             <div className="car-month-foot row between">
-              <span className="muted small">{g.settled ? (Math.abs(drift) >= 1 ? `Reglerad, men det som lagts till sedan gör att ${drift > 0 ? `${otherName} ska betala er ${kr(drift)}` : `ni ska betala ${otherName} ${kr(-drift)}`} till` : `Reglerad · ${owes}`) : owes}</span>
-              {g.settled
-                ? <button className="link small" onClick={onUnsettle}>Ångra</button>
-                : <button className="small" onClick={onSettle}>Markera reglerad</button>}
+              <span className="muted small">{rest ? `Reglerad, men det som ändrats sedan gör att ${net > 0 ? `${otherName} ska betala er ${kr(net)}` : `ni ska betala ${otherName} ${kr(-net)}`} till` : g.settled ? 'Reglerad' : owes}</span>
+              <span className="row wrap">
+                {net <= -1 && swish && <a className="button primary small-btn" href={swish(-net)}>Swisha {kr(-net)}</a>}
+                {(!g.settled || rest) && <button className="small" onClick={onSettle}>{rest ? 'Markera resten som reglerad' : 'Markera som reglerad'}</button>}
+                {g.settled && <button className="link small" onClick={onUnsettle}>Ångra</button>}
+              </span>
             </div>
           )}
         </div>
@@ -65,11 +67,18 @@ export default function Car({ householdId, me, members, people, linked, custody 
       other_label: settings.other_label || 'andra hushållet', follows_child: settings.follows_child || null,
       model: settings.model || null, model_year: Number(settings.model_year) || null, fuel: settings.fuel || null,
       tax_per_year: Number(String(settings.tax_per_year || '').replace(/\s/g, '')) || null, in_traffic: settings.in_traffic || null, last_inspection: settings.last_inspection || null }
+    // Ändrad fördelning gäller från ett datum, så att det som redan är reglerat inte räknas om
+    const was = cars.rows.find((c) => c.id === settings.id)
+    if (was && 'share_history' in was && v.owner_share !== shareOn(was, today())) {
+      const from = settings.share_from || today()
+      v.share_history = changeShare(was, v.owner_share, from)
+      v.owner_share = shareOn({ ...was, share_history: v.share_history }, today())
+    }
     if (v.tax_per_year && !settings.tax_booked_through) v.tax_booked_through = today()
     let saved = null
     // Kopplades hushållen ihop efter att bilen lades in: dela bilen nu
     if (settings.id && !settings.link_id && linked.households[0]) v.link_id = linked.households[0].link_id
-    if (settings.id) { await cars.update(settings.id, v); saved = { ...settings, ...v } }
+    if (settings.id) { if (!(await cars.update(settings.id, v))) return; saved = { ...settings, ...v } }
     else {
       const link = linked.households[0]?.link_id || null
       const [created] = (await cars.insert({ ...v, link_id: link })) || []
@@ -91,7 +100,7 @@ export default function Car({ householdId, me, members, people, linked, custody 
     <section>
       <div className="row between">
         <h2>{car ? car.name : 'Bilen'}</h2>
-        {car && <button className="sq" onClick={() => setSettings({ ...car, follows_child: car.follows_child || '' })} aria-label="Inställningar för bilen">⚙︎</button>}
+        {car && <button className="sq" onClick={() => setSettings({ ...car, owner_share: shareOn(car, today()), follows_child: car.follows_child || '' })} aria-label="Inställningar för bilen">⚙︎</button>}
       </div>
       {cars.rows.length > 1 && (
         <div className="seg mb">{cars.rows.map((c) => <button key={c.id} className={c.id === car.id ? 'active' : ''} onClick={() => setCarId(c.id)}>{c.name}</button>)}</div>
@@ -130,6 +139,11 @@ export default function Car({ householdId, me, members, people, linked, custody 
             </div>
             <label className="field"><span className="muted small">{settings.id && settings.household_id !== householdId ? 'Ägarhushållet' : 'Ni'} betalar {settings.owner_share} % av delade kostnader</span>
               <input type="range" min={0} max={100} step={5} value={settings.owner_share} onChange={(e) => setSettings({ ...settings, owner_share: e.target.value })} /></label>
+            {settings.id && 'share_history' in settings && Number(settings.owner_share) !== shareOn(car, today()) && (
+              <label className="field"><span className="muted small">Ny fördelning gäller från. Äldre kostnader behåller {shareOn(car, today())} %.</span>
+                <input type="date" value={settings.share_from || today()} onChange={(e) => setSettings({ ...settings, share_from: e.target.value })} /></label>
+            )}
+            {(settings.share_history || []).some((x) => x.from > today()) && <p className="muted small">Bestämt: {settings.share_history.filter((x) => x.from > today()).map((x) => `${x.share} % från ${prettyDay(x.from)}`).join(', ')}.</p>}
             <label className="field"><span className="muted small">Bilen följer med</span>
               <select value={settings.follows_child} onChange={(e) => setSettings({ ...settings, follows_child: e.target.value })}>
                 <option value="">Ingen (står alltid hos ägaren)</option>
@@ -153,13 +167,14 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
   const view = pickSub('car', rawView, ['year'])
   const [future, setFuture] = useState(false)
   const t = today()
-  const year = t.slice(0, 4)
+  const [yearPick, setYear] = useState(null)
 
   const isOwner = car.household_id === householdId
   const otherId = isOwner ? linked.households.find((h) => h.link_id === car.link_id)?.household_id || null : car.household_id
   const otherName = isOwner ? linked.households.find((h) => h.link_id === car.link_id)?.name || car.other_label : linked.households.find((h) => h.household_id === car.household_id)?.name || 'andra hushållet'
   const otherPhone = linked.people.find((p) => p.household_id === otherId && p.phone)?.phone
-  const mineShare = isOwner ? Number(car.owner_share) : 100 - Number(car.owner_share)
+  const mineShareOn = (day) => (isOwner ? shareOn(car, day) : 100 - shareOn(car, day))
+  const mineShare = mineShareOn(t)
   const paidByUs = (c) => (c.paid_by_household ? c.paid_by_household === householdId : !isOwner)
   // Positivt: det andra hushållet är skyldigt oss
   const balance = carBalance(car, costs.rows, settlements.rows) * (isOwner ? 1 : -1)
@@ -241,24 +256,22 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
     if (!amount) return
     const v = { day: form.day, amount, kind: form.kind, shared: form.shared, note: form.note || null, odometer: form.odometer ? Number(form.odometer) : null,
       paid_by_household: form.paid === 'us' ? householdId : otherId, paid_by_name: form.paid === 'us' ? me.name : null, every_months: form.every_months || null }
-    if (form.id) await costs.update(form.id, v)
-    else await costs.insert(v)
-    setForm(null)
+    if (form.id ? await costs.update(form.id, v) : await costs.insert(v)) setForm(null)
   }
   const settle = async () => {
     if (!confirm(balance > 0 ? `Har ${otherName} betalat ${kr(balance)} till er?` : `Har ni betalat ${kr(-balance)} till ${otherName}?`)) return
-    const open = months.filter((g) => !g.settled && g.costs.length).map((g) => g.ym)
-    await settlements.insert({ day: t, amount: Math.abs(balance), from_household: balance > 0 ? otherId : householdId, note: open.length ? settleNote(open) : 'Reglerat' })
-    confirmSaved('Reglerat')
+    const open = months.filter((g) => (!g.settled || Math.abs(g.left) >= 1) && g.costs.length).map((g) => g.ym)
+    const ok = await settlements.insert({ day: t, amount: Math.abs(balance), from_household: balance > 0 ? otherId : householdId, note: open.length ? settleNote(open) : 'Reglerat' })
+    if (ok) confirmSaved('Reglerat')
   }
   // En månad i taget: lägger in månadens skillnad som en reglering märkt med månaden
   const settleMonth = async (g) => {
-    const net = g.net * (isOwner ? 1 : -1) // positivt: andra hushållet är skyldigt oss för månaden
+    const net = g.left * (isOwner ? 1 : -1) // positivt: andra hushållet är skyldigt oss för månaden
     const name = monthName(g.ym)
     const ask = Math.abs(net) < 1 ? `Markera ${name} som reglerad?` : net > 0 ? `Har ${otherName} betalat ${kr(net)} för ${name}?` : `Har ni betalat ${kr(-net)} till ${otherName} för ${name}?`
     if (!confirm(ask)) return
-    await settlements.insert({ day: t, amount: Math.round(Math.abs(net) * 100) / 100, from_household: net > 0 ? otherId : householdId, note: settleNote([g.ym]) })
-    confirmSaved(`${name[0].toUpperCase()}${name.slice(1)} reglerad`)
+    const ok = await settlements.insert({ day: t, amount: Math.round(Math.abs(net) * 100) / 100, from_household: net > 0 ? otherId : householdId, note: settleNote([g.ym]) })
+    if (ok) confirmSaved(`${name[0].toUpperCase()}${name.slice(1)} reglerad`)
   }
   const unsettleMonth = async (g) => {
     if (!g.by.length) return alert('Den här månaden räknas som reglerad av en äldre reglering. Ta bort den under månaden där den ligger om den blev fel.')
@@ -268,7 +281,10 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
   }
 
   const list = costs.rows.filter((c) => c.day <= t).sort((a, b) => b.day.localeCompare(a.day) || b.created_at.localeCompare(a.created_at))
-  const thisYear = costs.rows.filter((c) => c.day.startsWith(year))
+  // Bara det som har hänt räknas, inte inlagda kostnader framåt
+  const years = [...new Set([t.slice(0, 4), ...list.map((c) => c.day.slice(0, 4))])].sort().reverse()
+  const year = years.includes(yearPick) ? yearPick : years[0]
+  const thisYear = list.filter((c) => c.day.startsWith(year))
   const byKind = CAR_KINDS.map((k) => ({ k, sum: thisYear.filter((c) => c.kind === k.id).reduce((s, c) => s + Number(c.amount), 0) })).filter((x) => x.sum > 0)
   const total = byKind.reduce((s, x) => s + x.sum, 0)
   const lastOdo = list.find((c) => c.odometer)
@@ -292,7 +308,7 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
         {Math.abs(balance) >= 1 && (
           <div className="row wrap">
             {balance < 0 && otherPhone && <a className="button primary" href={swishUrl(otherPhone, -balance, `${car.name} delade kostnader`)}>Swisha {kr(-balance)}</a>}
-            <button onClick={settle}>Markera som reglerat</button>
+            <button onClick={settle}>Markera allt som reglerat</button>
           </div>
         )}
       </div>
@@ -304,7 +320,7 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
       <div className="seg mb">
         {shows('car.costs') && <button className={view === 'costs' ? 'active' : ''} onClick={() => setView('costs')}>Kostnader</button>}
         {shows('car.todo') && <button className={view === 'todo' ? 'active' : ''} onClick={() => setView('todo')}>Att göra</button>}
-        <button className={view === 'year' ? 'active' : ''} onClick={() => setView('year')}>I år</button>
+        <button className={view === 'year' ? 'active' : ''} onClick={() => setView('year')}>Per år</button>
       </div>
 
       {view === 'costs' && (
@@ -316,7 +332,7 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
       {view === 'costs' && future && (() => {
         const up = upcomingCosts(car, costs.rows, t)
         const sum = up.reduce((s, c) => s + Number(c.amount), 0)
-        const ours = up.reduce((s, c) => s + Number(c.amount) * (c.shared ? mineShare / 100 : 1), 0)
+        const ours = up.reduce((s, c) => s + Number(c.amount) * (c.shared ? mineShareOn(c.day) / 100 : 1), 0)
         return (
           <>
             <p className="muted small">{up.length ? `Kommande 12 månader: ${kr(sum)}, er del ungefär ${kr(ours)}.` : 'Inga kommande kostnader. Lägg in skatten under ⚙︎ eller en kostnad med datum framåt.'}</p>
@@ -348,7 +364,7 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
           {months.length === 0 && <p className="muted">Inga kostnader än. Tryck på + eller en knapp ovan.</p>}
           {months.map((g) => (
             <CarMonth key={g.ym} g={g} open={isOpen(g.ym)} onToggle={() => toggle(g.ym)} isOwner={isOwner} otherName={otherName}
-              onSettle={() => settleMonth(g)} onUnsettle={() => unsettleMonth(g)}>
+              swish={otherPhone ? (sum) => swishUrl(otherPhone, sum, `${car.name} ${monthName(g.ym)}`) : null} onSettle={() => settleMonth(g)} onUnsettle={() => unsettleMonth(g)}>
               {g.costs.map((c) => {
                 const k = kindOf(c.kind)
                 return (
@@ -376,6 +392,7 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
 
       {view === 'year' && (
         <div className="card stack">
+          {years.length > 1 && <div className="chips">{years.map((y) => <button key={y} className={`chip ${y === year ? 'on' : ''}`} onClick={() => setYear(y)}>{y}</button>)}</div>}
           <h3>{year}: {kr(total)}</h3>
           <ul className="list flush">
             {byKind.map(({ k, sum }) => <li key={k.id}><span>{k.emoji} {k.label}</span><span>{kr(sum)}</span></li>)}
@@ -407,7 +424,7 @@ function CarBody({ cars, car, me, members, people, linked, custody, householdId 
                 {REPEATS.map((r) => <button type="button" key={r.label} className={(form.every_months || null) === r.n ? 'active' : ''} onClick={() => setForm({ ...form, every_months: r.n })}>{r.label}</button>)}
               </div></label>
             {form.every_months && <p className="muted small">Läggs in igen {repeatText(form.every_months)} från {prettyDay(form.day)}. Välj Nej för att sluta.</p>}
-            <label className="row small"><input type="checkbox" checked={form.shared} onChange={(e) => setForm({ ...form, shared: e.target.checked })} /> Delas mellan hushållen ({mineShare} / {100 - mineShare})</label>
+            <label className="row small"><input type="checkbox" checked={form.shared} onChange={(e) => setForm({ ...form, shared: e.target.checked })} /> Delas mellan hushållen ({mineShareOn(form.day || t)} / {100 - mineShareOn(form.day || t)})</label>
             <div className="row">
               <input placeholder="Anteckning (valfritt)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
               <input placeholder="Mätare km" inputMode="numeric" value={form.odometer} onChange={(e) => setForm({ ...form, odometer: e.target.value.replace(/\D/g, '') })} style={{ maxWidth: 110 }} />

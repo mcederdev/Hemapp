@@ -3,17 +3,20 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
 import { MEMBER_COLORS } from '../lib/defaults'
-import Sheet, { Fab } from './Sheet'
+import Sheet from './Sheet'
 import Icon from './Icon'
 import { getTheme, setTheme } from '../lib/theme'
 import { CustodyEditor } from './Custody'
 import { AvatarUpload, AccentPicker, PlacePicker, Guests, ExportData } from './FamilyExtras'
+import { errorText } from '../lib/errors'
 import { pushSupport, currentSubscription, enablePush, disablePush } from '../lib/push'
 
 export default function Family({ me, householdId, members, membersTable, household, households, linked, custody, custodyTable, custodyExc, guests, guestsTable }) {
   const [childName, setChildName] = useState('')
   const [adding, setAdding] = useState(false)
   const templates = useTable('chore_templates', householdId)
+  const [naming, setNaming] = useState(null) // { m, own, real, nick }
+  const [homeName, setHomeName] = useState(null)
 
   const addChild = (e) => {
     e.preventDefault()
@@ -33,15 +36,20 @@ export default function Family({ me, householdId, members, membersTable, househo
   // Smeknamn som bara visas för mig
   const meRow = members.find((m) => m.id === me.id)
   const nickname = (m) => {
-    const real = m.realName || m.name
-    const v = prompt(`Smeknamn för ${real}. Visas bara för dig. Lämna tomt för att använda ${real}.`, m.realName ? m.name : '')
-    if (v === null || !meRow) return
-    const next = { ...(meRow.nicknames || {}) }
-    if (v.trim() && v.trim() !== real) next[m.id] = v.trim(); else delete next[m.id]
-    membersTable.update(me.id, { nicknames: next })
+    setNaming({ m, own: m.household_id === householdId, real: m.realName || m.name, nick: m.realName ? m.name : '' })
+  }
+  const saveNames = async (e) => {
+    e.preventDefault()
+    const { m, own } = naming, was = m.realName || m.name
+    const real = naming.real.trim() || was, v = naming.nick.trim()
+    if (own && real !== was && !(await membersTable.update(m.id, { name: real }))) return
+    const next = { ...(meRow?.nicknames || {}) }
+    if (v && v !== real) next[m.id] = v; else delete next[m.id]
+    if (meRow && (next[m.id] || '') !== (meRow.nicknames?.[m.id] || '') && !(await membersTable.update(me.id, { nicknames: next }))) return
+    setNaming(null)
   }
   const NameEdit = ({ m }) => (
-    <button type="button" className="link name-edit" onClick={() => nickname(m)} aria-label={`Smeknamn för ${m.name}`}>
+    <button type="button" className="link name-edit" onClick={() => nickname(m)} aria-label={`Ändra namn på ${m.name}`}>
       {m.name}{m.id === me.id && ' (du)'}{m.realName && <span className="muted small"> ({m.realName})</span>} <span className="muted small">✏️</span>
     </button>
   )
@@ -53,7 +61,7 @@ export default function Family({ me, householdId, members, membersTable, househo
   )
   return (
     <section>
-      <h2>{household?.name || 'Familjen'}</h2>
+      <h2><button type="button" className="link name-edit h2-edit" onClick={() => household && setHomeName(household.name || '')} aria-label="Ändra familjens namn">{household?.name || 'Familjen'} <span className="muted small">✏️</span></button></h2>
       <Notifications me={me} household={household} households={households} />
       <ThemePicker household={household} households={households} />
 
@@ -121,7 +129,24 @@ export default function Family({ me, householdId, members, membersTable, househo
       )}
 
       <button className="wide" onClick={() => supabase.auth.signOut()}>Logga ut</button>
-      <Fab onClick={() => setAdding(true)} label="Lägg till barn" />
+      {naming && (
+        <Sheet title={naming.own ? 'Ändra namn' : `Smeknamn för ${naming.real}`} onClose={() => setNaming(null)}>
+          <form className="stack" onSubmit={saveNames}>
+            {naming.own && <label className="field"><span className="muted small">Namn, syns för alla</span><input value={naming.real} onChange={(e) => setNaming({ ...naming, real: e.target.value })} required /></label>}
+            <label className="field"><span className="muted small">Smeknamn, syns bara för dig (valfritt)</span><input value={naming.nick} placeholder={naming.real} onChange={(e) => setNaming({ ...naming, nick: e.target.value })} /></label>
+            <button className="primary">Spara</button>
+          </form>
+        </Sheet>
+      )}
+      {homeName !== null && (
+        <Sheet title="Familjens namn" onClose={() => setHomeName(null)}>
+          <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (homeName.trim() && await households.update(household.id, { name: homeName.trim() })) setHomeName(null) }}>
+            <input value={homeName} onChange={(e) => setHomeName(e.target.value)} aria-label="Familjens namn" required />
+            {linked?.households.length > 0 && <p className="muted small">Det andra hemmet ser också namnet.</p>}
+            <button className="primary">Spara</button>
+          </form>
+        </Sheet>
+      )}
       {adding && (
         <Sheet title="Lägg till barn" onClose={() => setAdding(false)}>
           <form className="row" onSubmit={addChild}>
@@ -146,12 +171,12 @@ function Notifications({ me, household, households }) {
     setBusy(true); setMsg('')
     try {
       if (on) { await disablePush(); setOn(false) } else { await enablePush(me); setOn(true); setMsg('Notiser är på!') }
-    } catch (e) { setMsg(e.message) }
+    } catch (e) { setMsg(e.code ? errorText(e) : e.message) }
     setBusy(false)
   }
   const test = async () => {
     const { error } = await supabase.rpc('send_test_push')
-    setMsg(error ? error.message : 'Testnotis skickad, den kommer om några sekunder.')
+    setMsg(error ? errorText(error) : 'Testnotis skickad, den kommer om några sekunder.')
   }
 
   return (
@@ -208,12 +233,12 @@ function SharedCustody({ members, householdId, linked, membersTable }) {
   const create = async () => {
     setMsg('')
     const { data, error } = await supabase.rpc('create_link_invite', { children: chosen })
-    if (error) setMsg(error.message); else setCode(data)
+    if (error) setMsg(errorText(error)); else setCode(data)
   }
   const accept = async (e) => {
     e.preventDefault(); setMsg('')
     const { error } = await supabase.rpc('accept_link_invite', { code: input })
-    if (error) return setMsg(error.message)
+    if (error) return setMsg(errorText(error))
     setInput(''); setMsg('Klart! Nu delar ni kalender, schema, bil och barnets VAB.')
     linked.reload(); membersTable.reload()
   }

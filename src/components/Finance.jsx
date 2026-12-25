@@ -10,6 +10,7 @@ import Subscriptions from './Subscriptions'
 import Overtime from './Overtime'
 import { pickSub, shows } from '../lib/menu'
 import { billInMonth, billMonths, hasEarlier, perText } from '../lib/repeat'
+import { parseKr, changeBill, endBill } from '../lib/bills'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
 
@@ -26,7 +27,7 @@ export default function Finance(props) {
         {props.me?.role !== 'child' && on('overtime') && <button className={view === 'overtime' ? 'active' : ''} onClick={() => pick('overtime')}>Övertid</button>}
       </div>
       {view === 'bills' && <Bills {...props} />}
-      {view === 'subs' && <section><h2>Abonnemang</h2><Subscriptions householdId={props.householdId} members={props.members} household={props.household} households={props.households} /></section>}
+      {view === 'subs' && <section><h2>Abonnemang</h2><Subscriptions householdId={props.householdId} members={props.members} household={props.household} households={props.households} me={props.me} /></section>}
       {view === 'overtime' && <Overtime householdId={props.householdId} me={props.me} household={props.household} />}
     </>
   )
@@ -35,6 +36,7 @@ export default function Finance(props) {
 function Bills({ householdId, members, membersTable, go }) {
   const bills = useTable('bills', householdId)
   const settlements = useTable('settlements', householdId, 'month')
+  const subs = useTable('subscriptions', householdId, 'name')
   const parents = members.filter((m) => m.role === 'parent')
   const [month, setMonth] = useState(monthStart(today()))
   const [name, setName] = useState('')
@@ -63,11 +65,12 @@ function Bills({ householdId, members, membersTable, go }) {
   const left = untouched ? [] : remaining(result.transfers, settled && { from: byId[settled.from_member]?.name, to: byId[settled.to_member]?.name, amount: settled.amount, paid: settled.paid })
   const history = [...settlements.rows].sort((a, b) => b.month.localeCompare(a.month))
 
-  const add = (e) => {
+  const add = async (e) => {
     e.preventDefault()
-    if (!name.trim() || !amount) return
+    const kronor = parseKr(amount)
+    if (!name.trim() || !kronor) return
     // Fasta räkningar börjar den valda månaden, kvartals- och årsräkningar kommer sedan var 3:e eller 12:e månad
-    bills.insert({ name: name.trim(), amount: Number(amount), paid_by: paidBy || parents[0]?.id, kind: every ? 'fixed' : 'once', month, every_months: every || null })
+    if (!(await bills.insert({ name: name.trim(), amount: kronor, paid_by: paidBy || parents[0]?.id, kind: every ? 'fixed' : 'once', month, every_months: every || null }))) return
     setName(''); setAmount(''); setAdding(false)
   }
   const markPaid = async (t) => {
@@ -85,11 +88,14 @@ function Bills({ householdId, members, membersTable, go }) {
   // Ändra en räkning. Finns den i äldre månader sparas ändringen som en ny räkning från den här månaden,
   // så att det som redan är betalt inte räknas om.
   const saveEdit = async (b, v, all) => {
+    const id = await changeBill(bills, b, v, month, all)
+    if (!id) return
     setEditing(null)
-    if (all || !hasEarlier(b, month)) return bills.update(b.id, v)
-    const made = await bills.insert({ ...v, kind: 'fixed', month, every_months: billMonths(b), ...(b.ended_month ? { ended_month: b.ended_month } : {}) })
-    if (made) await bills.update(b.id, { ended_month: month })
+    // Kommer räkningen från ett abonnemang följer kopplingen med till den nya
+    const sub = subOf(b)
+    if (sub && id !== b.id) subs.update(sub.id, { bill_id: id })
   }
+  const subOf = (b) => subs.rows.find((s) => s.bill_id && s.bill_id === b.id)
   const askRemove = (b) => (hasEarlier(b, month) ? setRemoving(b) : confirm(`Ta bort ${b.name}?`) && bills.remove(b.id))
 
   return (
@@ -105,8 +111,8 @@ function Bills({ householdId, members, membersTable, go }) {
         {parents.map((p) => (
           <label key={p.id} className="row between">
             <span>{p.name}</span>
-            <input type="number" inputMode="numeric" defaultValue={p.monthly_income || ''} placeholder="0" style={{ maxWidth: 140 }}
-              onBlur={(e) => membersTable.update(p.id, { monthly_income: Number(e.target.value) || 0 })} />
+            <input inputMode="decimal" defaultValue={p.monthly_income ? String(p.monthly_income).replace('.', ',') : ''} placeholder="0" style={{ maxWidth: 140 }}
+              onBlur={(e) => { const n = parseKr(e.target.value) || 0; if (n !== (Number(p.monthly_income) || 0)) membersTable.update(p.id, { monthly_income: n }) }} />
           </label>
         ))}
         {oldIncomes && parents.some((p) => (oldIncomes[p.id] ?? 0) !== (Number(p.monthly_income) || 0)) && <p className="muted small">{monthName(month)} är reglerad och räknas med inkomsterna som gällde då.</p>}
@@ -127,7 +133,7 @@ function Bills({ householdId, members, membersTable, go }) {
           {every > 1 && <p className="muted small">Kommer {every === 3 ? 'var tredje månad' : 'en gång om året'}, med start i {monthName(month)}.</p>}
           <div className="row">
             <input placeholder={every ? 'T.ex. Hyra, el, försäkring' : 'T.ex. Tandläkare, bilreparation'} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-            <input type="number" inputMode="numeric" placeholder="Belopp" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ maxWidth: 110 }} />
+            <input inputMode="decimal" placeholder="Belopp" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ maxWidth: 110 }} />
           </div>
           <div className="row">
             <span className="muted nowrap">Betalas av</span>
@@ -148,7 +154,7 @@ function Bills({ householdId, members, membersTable, go }) {
       {removing && (
         <Sheet title={`Ta bort ${removing.name}`} onClose={() => setRemoving(null)}>
           <div className="stack">
-            <button className="primary" onClick={() => { bills.update(removing.id, { ended_month: month }); setRemoving(null) }}>Från och med {monthName(month)}</button>
+            <button className="primary" onClick={() => { endBill(bills, removing, month); setRemoving(null) }}>Från och med {monthName(month)}</button>
             <button className="danger" onClick={() => { bills.remove(removing.id); setRemoving(null) }}>Alla månader, även äldre</button>
           </div>
         </Sheet>
@@ -222,16 +228,16 @@ function BillList({ title, rows, byId, onEdit, onRemove }) {
 
 function EditBill({ bill, month, parents, onSave, onClose }) {
   const [name, setName] = useState(bill.name)
-  const [amount, setAmount] = useState(String(bill.amount))
+  const [amount, setAmount] = useState(String(bill.amount).replace('.', ','))
   const [paidBy, setPaidBy] = useState(bill.paid_by)
   const [all, setAll] = useState(false)
   const earlier = hasEarlier(bill, month)
   return (
     <Sheet title="Ändra räkning" onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (name.trim() && amount) onSave(bill, { name: name.trim(), amount: Number(amount), paid_by: paidBy || parents[0]?.id }, all) }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (name.trim() && parseKr(amount)) onSave(bill, { name: name.trim(), amount: parseKr(amount), paid_by: paidBy || parents[0]?.id }, all) }}>
         <div className="row">
           <input aria-label="Namn" value={name} onChange={(e) => setName(e.target.value)} required />
-          <input type="number" inputMode="decimal" step="any" aria-label="Belopp" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ maxWidth: 110 }} required />
+          <input inputMode="decimal" aria-label="Belopp" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ maxWidth: 110 }} required />
         </div>
         <div className="row">
           <span className="muted nowrap">Betalas av</span>

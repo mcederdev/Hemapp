@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { supabase } from '../supabase'
+import { alertError, errorText } from '../lib/errors'
 import { ACCENTS, applyAccent } from '../lib/accent'
 import Icon from './Icon'
 import { exportAll } from '../lib/exportTables'
@@ -21,7 +22,7 @@ export function AvatarUpload({ member, householdId, membersTable, size = 40 }) {
       if (error) throw error
       const { data } = supabase.storage.from('avatars').getPublicUrl(path)
       await membersTable.update(member.id, { avatar_url: data.publicUrl })
-    } catch (err) { alert(`Bilden kunde inte laddas upp: ${err.message || err}`) }
+    } catch (err) { alert(`Bilden kunde inte laddas upp: ${errorText(err)}`) }
     setBusy(false)
   }
   return (
@@ -106,12 +107,12 @@ export function Guests({ guests, guestsTable }) {
   const create = async () => {
     setMsg('')
     const { data, error } = await supabase.rpc('create_guest_invite')
-    if (error) setMsg(error.message); else setCode(data)
+    if (error) setMsg(errorText(error)); else setCode(data)
   }
   const remove = async (g) => {
     if (!confirm(`Ta bort ${g.name} som gäst? Hen ser då inte familjen längre.`)) return
     const { error } = await supabase.from('guests').delete().eq('id', g.id)
-    if (error) alert(error.message)
+    if (error) alertError(error)
     guestsTable.reload()
   }
   return (

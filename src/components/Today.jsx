@@ -19,6 +19,7 @@ import Notes, { Soon, NoteButton } from './Notes'
 import { CustodyLine } from './Custody'
 import QuickAdd from './QuickAdd'
 import Pickups from './Pickups'
+import PushCard from './PushCard'
 import Fold, { Movable, FoldProvider, useFoldOrder } from './Fold'
 import MedicineToday from './MedicineToday'
 import { shows } from '../lib/menu'
@@ -107,6 +108,7 @@ export default function Today({ householdId, members, people, go, me, focus, set
       <FamilyStrip members={members} focus={focus} setFocus={setFocus} counts={overdue} extra={<NoteButton onClick={() => setNoteOpen(true)} />} />
       <Notes householdId={householdId} members={members} me={me} guests={guests} open={noteOpen} setOpen={setNoteOpen} />
       <CustodyLine custody={(custody || []).filter((c) => forFocus(focus, c.child_id))} members={members} me={me} linked={linked} />
+      <PushCard me={me} />
       <FoldProvider value={fold}>
       <div className="today-cards">
       {shows('medicine') && <MedicineToday householdId={householdId} members={members} people={people} me={me} custody={custody} focus={focus} />}

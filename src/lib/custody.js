@@ -15,10 +15,13 @@ function regular(c, date, time) {
   return ((k % 2) + 2) % 2 === 0
 }
 
+// Överlappar två avvikelser vinner ett flyttat byte (har klockslag) över lov och semester, och den senast inlagda över en äldre
+const byWeight = (list) => [...(list || [])].sort((a, b) => Number(!!b.from_time) - Number(!!a.from_time) || String(b.created_at || '').localeCompare(String(a.created_at || '')))
+
 // Är barnet hos household_id vid denna tid? (time = 'HH:MM')
 export function withAnchor(c, date, time = '12:00') {
   const t = hm(c)
-  for (const x of c.exceptions || []) {
+  for (const x of byWeight(c.exceptions)) {
     const afterStart = date > x.from_date || (date === x.from_date && time >= (x.from_time || t))
     const beforeEnd = date < x.to_date || (date === x.to_date && time < (x.to_time || t))
     if (afterStart && beforeEnd) return !!x.with_anchor

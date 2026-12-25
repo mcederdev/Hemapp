@@ -46,6 +46,9 @@ export function guessSection(name) {
   for (const [section, words] of Object.entries(WORDS)) {
     if (words.some(hit)) return section
   }
+  // Flertal: gurkor = gurka, morötter = morot
+  if (/or$/.test(n)) return guessSection(n.replace(/or$/, 'a'))
+  if (/rötter$/.test(n)) return guessSection(n.replace(/rötter$/, 'rot'))
   return 'Övrigt'
 }
 
