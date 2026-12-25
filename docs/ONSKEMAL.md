@@ -123,7 +123,8 @@ Senast uppdaterad: 2026-12-02 (appen anpassad till de 10 UI/UX-principerna).
 - ✅ Övertid: minuter på jobbpass, faktisk sluttid visas, kollektivavtalets uträkning (lön 43 670 kr), under 15 min ersätts alltid, påminnelse näst sista dagen i månaden
 - ✅ OB och storhelgstillägg (2026-12-25, PR #24): kalkylator under Ekonomi → Övertid + OB för schemalagt jobbpass i kalendern. Övertid ger aldrig OB.
 - ✅ OB och övertid per månad från schemat (2026-12-25, PR #25): jobbpass i kalendern räknas automatiskt, enkel/kvalificerad/storhelg och övertid per månad.
-- 🟡 Överliggningar i OB (2026-12-25): turregister (slut dag 1, start dag 2), obetald vila ger ingen OB, kvartstid ¼. Migration 047. Väntar på kör + merge.
+- ✅ Överliggningar i OB (2026-12-25, PR #26): turregister, obetald vila ger ingen OB, kvartstid ¼. Migration 047 körd.
+- 🟡 Turtider per månad (2026-12-25): turlistan ändras varje månad, så tider sparas per månad och tur. Väntar på merge.
 
 ### Medicin
 - ✅ Per person, doser med klockslag, flaska/ask/doser (nässpray)

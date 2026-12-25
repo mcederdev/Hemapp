@@ -614,4 +614,8 @@ test('överliggning: obetald vila ger ingen OB, kvartstid räknas som en fjärde
   assert.equal(shiftOb(new Date('2026-11-27T19:23'), new Date('2026-11-28T11:10'), [], { end1: '22:34', start2: '08:14' }).kval, 191 + 134 / 4 + 176)
   const t = monthlyTotals([{ title: 'M1L494', start: a, end: b }], [], {}, 15, {})
   assert.deepEqual([...t['2026-11'].missing], ['M1L494'])
+  // tider gäller bara sin månad
+  const t2 = monthlyTotals([{ title: 'M1L494', start: a, end: b }, { title: 'M1L494', start: new Date('2026-12-02T19:23'), end: new Date('2026-12-03T11:05') }], [], {}, 15, { '2026-11 M1L494': { end1: '22:34', start2: '08:14' } })
+  assert.equal(t2['2026-11'].missing, undefined)
+  assert.deepEqual([...t2['2026-12'].missing], ['M1L494'])
 })

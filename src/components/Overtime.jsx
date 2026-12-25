@@ -4,7 +4,7 @@ import { useTable } from '../useTable'
 import { today, prettyDay, monthName } from '../lib/dates'
 import { expandEvents } from '../lib/events'
 import { guessCategory } from '../lib/categories'
-import { splitOvertime, overtimePay, rates, fmtH, reportDay, splitOb, shiftOb, isLayover, obPay, monthlyTotals, OB_RATES, OB_RATES_FROM } from '../lib/overtime'
+import { splitOvertime, overtimePay, rates, fmtH, reportDay, splitOb, shiftOb, isLayover, tourKey, obPay, monthlyTotals, OB_RATES, OB_RATES_FROM } from '../lib/overtime'
 import Sheet from './Sheet'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
@@ -66,7 +66,7 @@ export default function Overtime({ householdId, me, household }) {
   const tours = s?.tours || {}
   const months = monthlyTotals(shifts, mine, s, minOf(s), tours)
   // Överliggningar i schemat som saknar turtider, de närmaste först
-  const missing = [...new Set(shifts.filter((o) => isLayover(o.start, o.end) && !tours[o.title]).map((o) => o.title))]
+  const missing = [...new Set(shifts.filter((o) => isLayover(o.start, o.end) && !tours[tourKey(o.start, o.title)]).map((o) => tourKey(o.start, o.title)))].sort()
   const [tourForm, setTourForm] = useState(null)
   const monthKeys = Object.keys(months).sort().reverse()
 
@@ -110,7 +110,7 @@ export default function Overtime({ householdId, me, household }) {
         <div className="card stack ob-missing">
           <strong>🛏️ Fyll i tider för {missing.length === 1 ? 'en överliggning' : `${missing.length} överliggningar`}</strong>
           <span className="muted small">Tills dess räknas vilan som 22–06 och OB är uppskattad.</span>
-          <div className="row wrap">{missing.map((tt) => <button key={tt} className="primary" onClick={() => setTourForm({ name: tt, end1: '', start2: '' })}>{tt}</button>)}</div>
+          <div className="row wrap">{missing.map((tt) => <button key={tt} className="primary" onClick={() => setTourForm({ name: tt, end1: '', start2: '' })}>{tourLabel(tt)}</button>)}</div>
         </div>
       )}
       {monthKeys.length === 0 && <p className="muted small">Inga jobbpass i kalendern än. Pass som har kategorin Jobb räknas in automatiskt.</p>}
@@ -119,9 +119,9 @@ export default function Overtime({ householdId, me, household }) {
       </ul>
       <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger den obetalda vilan ingen OB och kvartstiden räknas som ¼.</p>
       {Object.keys(tours).length > 0 && <details className="small mt"><summary>Turregister ({Object.keys(tours).length})</summary>
-        <ul className="list">{Object.entries(tours).sort().map(([name, v]) => <li key={name} className="tap" onClick={() => setTourForm({ name, ...v })}><span>{name}</span><span className="muted">slut dag 1 {v.end1} · start dag 2 {v.start2}</span></li>)}</ul>
+        <ul className="list">{Object.entries(tours).sort().reverse().map(([name, v]) => <li key={name} className="tap" onClick={() => setTourForm({ name, ...v })}><span>{tourLabel(name)}</span><span className="muted">slut dag 1 {v.end1} · start dag 2 {v.start2}</span></li>)}</ul>
       </details>}
-      {tourForm && <Sheet title={`Överliggning ${tourForm.name}`} onClose={() => setTourForm(null)}>
+      {tourForm && <Sheet title={`Överliggning ${tourLabel(tourForm.name)}`} onClose={() => setTourForm(null)}>
         <TourForm f={tourForm} setF={setTourForm} onSave={(v) => { save({ tours: { ...tours, [tourForm.name]: v } }); setTourForm(null) }} onRemove={tours[tourForm.name] ? () => { const n = { ...tours }; delete n[tourForm.name]; save({ tours: n }); setTourForm(null) } : null} />
       </Sheet>}
 
@@ -167,11 +167,14 @@ export default function Overtime({ householdId, me, household }) {
   )
 }
 
+// "2026-11 M1L494" → "M1L494 · november 2026"
+const tourLabel = (key) => { const [m, ...t] = key.split(' '); return /^\d{4}-\d{2}$/.test(m) ? `${t.join(' ')} · ${monthName(m + '-01')}` : key }
+
 // Tider för en överliggning: när turen slutar dag 1 och börjar igen dag 2
 function TourForm({ f, setF, onSave, onRemove }) {
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); onSave({ end1: f.end1, start2: f.start2 }) }}>
-      <p className="muted small">Kolla i turlistan. Obetald vila (normalt 22–06) ger ingen OB. Tiden från turslut till 22 och från 06 till turstart är kvartstid och räknas som ¼.</p>
+      <p className="muted small">Kolla i månadens turlista, tiderna gäller bara {tourLabel(f.name).split(' · ')[1] || 'den här månaden'}. Obetald vila (normalt 22–06) ger ingen OB. Tiden från turslut till 22 och från 06 till turstart är kvartstid och räknas som ¼.</p>
       <div className="row">
         <label className="field"><span className="muted small">Turen slutar dag 1</span><input type="time" value={f.end1} onChange={(e) => setF({ ...f, end1: e.target.value })} required /></label>
         <label className="field"><span className="muted small">Turen börjar dag 2</span><input type="time" value={f.start2} onChange={(e) => setF({ ...f, start2: e.target.value })} required /></label>
@@ -263,7 +266,8 @@ export function EventOvertime({ occ, householdId, me }) {
   const sp = range ? splitOvertime(planned, range, { minMinutes: minOf(s) }) : null
   // OB för det schemalagda passet (inte för övertiden)
   const lay = isLayover(occ.start, occ.end)
-  const tour = lay ? (s?.tours?.[occ.title] || null) : undefined
+  const tk = tourKey(occ.start, occ.title)
+  const tour = lay ? (s?.tours?.[tk] || null) : undefined
   const [tf, setTf] = useState(null)
   const obAll = occ.end && occ.end > occ.start ? shiftOb(occ.start, occ.end, [], tour) : null
   const ob = obAll && obAll.enkel + obAll.kval + obAll.storhelg > 0 ? obAll : null
@@ -279,8 +283,8 @@ export function EventOvertime({ occ, householdId, me }) {
         <span className="muted small grow">Planerat slut {hm(planned.toISOString())}. Övertid i minuter:</span>
         <input inputMode="numeric" placeholder="t.ex. 53" value={mins} onChange={(e) => setMins(e.target.value.replace(/\D/g, '').slice(0, 4))} style={{ maxWidth: 90 }} />
       </div>
-      {lay && (tf ? <TourForm f={tf} setF={setTf} onSave={(v) => { saveSettings({ tours: { ...(s?.tours || {}), [occ.title]: v } }); setTf(null) }} />
-        : <button className={tour ? 'link small' : 'primary'} onClick={() => setTf({ name: occ.title, end1: tour?.end1 || '', start2: tour?.start2 || '' })}>{tour ? `🛏️ Överliggning: slut ${tour.end1}, start ${tour.start2} · ändra` : '🛏️ Överliggning: fyll i turens tider'}</button>)}
+      {lay && (tf ? <TourForm f={tf} setF={setTf} onSave={(v) => { saveSettings({ tours: { ...(s?.tours || {}), [tk]: v } }); setTf(null) }} />
+        : <button className={tour ? 'link small' : 'primary'} onClick={() => setTf({ name: tk, end1: tour?.end1 || '', start2: tour?.start2 || '' })}>{tour ? `🛏️ Överliggning: slut ${tour.end1}, start ${tour.start2} · ändra` : '🛏️ Överliggning: fyll i turens tider'}</button>)}
       {ob && <div className="small"><ObLines sp={ob} />{n > 0 && <div className="muted">Övertiden efter {hm(planned.toISOString())} ger ingen OB.</div>}</div>}
       {sp && <span className="small">Faktiskt slut <strong>{hm(range.toISOString())}</strong> · {sp.short ? `under ${minOf(s)} minuter ersätts inte` : `${fmtH(sp.total)} övertid${s?.salary ? ` ≈ ${kr(overtimePay(sp, s))}` : ''}`}</span>}
       {(mins || row) && <button className="primary" onClick={save}>{row ? 'Uppdatera övertid' : 'Spara övertid'}</button>}
