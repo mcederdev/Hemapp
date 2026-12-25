@@ -127,7 +127,9 @@ const atTime = (dayStr, hhmm) => new Date(`${dayStr}T${hhmm}`)
 // tour = { end1: 'HH:MM' när turen slutar dag 1, start2: 'HH:MM' när den börjar dag 2 }. Utan tider antas vila 22–06.
 export function layoverParts(start, end, tour) {
   const d1 = ymd(start), d2 = ymd(end)
+  // Slut dag 1 före turstart (t.ex. 00:00) betyder efter midnatt
   const end1 = atTime(d1, tour?.end1 || '22:00'), start2 = atTime(d2, tour?.start2 || '06:00')
+  if (end1 <= start) end1.setDate(end1.getDate() + 1)
   const n22 = atTime(d1, '22:00'), n06 = atTime(d2, '06:00')
   return [
     [start, end1, 1],

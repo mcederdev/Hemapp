@@ -608,6 +608,8 @@ test('överliggning: obetald vila ger ingen OB, kvartstid räknas som en fjärde
   assert.deepEqual(shiftOb(a, b, [], { end1: '22:34', start2: '08:14' }), { enkel: 157, kval: 34, storhelg: 0 })
   // slutar 21:00 → 21–22 kvartstid ger 15 min enkel
   assert.deepEqual(shiftOb(a, b, [], { end1: '21:00', start2: '08:14' }), { enkel: 112, kval: 0, storhelg: 0 })
+  // slut 00:00 = midnatt efter dag 1: 19:23–22 enkel, 22–24 kvalificerad
+  assert.deepEqual(shiftOb(a, b, [], { end1: '00:00', start2: '08:56' }), { enkel: 157, kval: 120, storhelg: 0 })
   // utan tider: vila antas 22–06
   assert.deepEqual(shiftOb(a, b, [], null), { enkel: 157, kval: 0, storhelg: 0 })
   // fredag: allt är helg, kvartstid 06–08:14 räknas som en fjärdedel
