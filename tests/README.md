@@ -23,6 +23,7 @@ Europe/Stockholm (`vitest.config.js`), så datumtesterna ger samma svar på alla
 | `server-tid.test.js` | Notiserna i svensk tid över sommartid, och att servern har samma filer som appen |
 | `outbox.test.js` | Ändringar utan nät som servern nekar ligger kvar |
 | `genomgang.test.js` | Kvar att swisha, räkningar som slutar, exporten, svenska inloggningsfel |
+| `linkInvite.test.js` | Delad vårdnad: D-koden kollas innan hushållet skapas, varning om barnet redan delas |
 
 Tester vars namn börjar med **Fixad bugg:** var röda när testsviten skrevs (2026-11-12) och
 visade fel i koden. De är rättade nu och ska förbli gröna. Hittar du ett nytt fel: skriv ett test
