@@ -102,13 +102,36 @@ export function obKind(t) {
   return null
 }
 
-// Minuter per tillägg för ett ordinarie pass
-export function splitOb(start, end) {
+// Minuter per tillägg för ett ordinarie pass. skip = övertidsintervall [start, slut] som inte ger OB.
+export function splitOb(start, end, skip = []) {
   const out = { enkel: 0, kval: 0, storhelg: 0 }
   for (let t = new Date(start); t < end; t = new Date(t.getTime() + 60000)) {
+    if (skip.length && inAny(t, skip)) continue
     const k = obKind(t)
     if (k) out[k]++
   }
   return out
 }
 export const obPay = (sp, r = OB_RATES) => (sp.enkel * r.enkel + sp.kval * r.kval + sp.storhelg * r.storhelg) / 60
+
+// Sammanställning per månad ('YYYY-MM'): OB från schemalagda jobbpass och övertid.
+// Minuter som också ligger som övertid ger ingen OB (t.ex. ett extrapass som finns i schemat).
+export function monthlyTotals(shifts, overtime, s, minMinutes = 15) {
+  const out = {}
+  const m = (key) => (out[key] ||= { enkel: 0, kval: 0, storhelg: 0, ob: 0, shifts: 0, otDay: 0, otOther: 0, ot: 0, otCount: 0 })
+  const skip = overtime.map((o) => [new Date(o.starts_at), new Date(o.ends_at)])
+  for (const sh of shifts) {
+    if (!sh.end || sh.end <= sh.start) continue
+    const sp = splitOb(sh.start, sh.end, skip.filter(([a, b]) => a < sh.end && b > sh.start))
+    const x = m(ymd(sh.start).slice(0, 7))
+    x.enkel += sp.enkel; x.kval += sp.kval; x.storhelg += sp.storhelg; x.ob += obPay(sp); x.shifts++
+  }
+  for (const o of overtime) {
+    const st = new Date(o.starts_at)
+    const sp = splitOvertime(st, new Date(o.ends_at), { freeDay: o.free_day, minMinutes })
+    if (sp.short) continue
+    const x = m(ymd(st).slice(0, 7))
+    x.otDay += sp.day; x.otOther += sp.other; x.ot += overtimePay(sp, s); x.otCount++
+  }
+  return out
+}

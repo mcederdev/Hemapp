@@ -580,3 +580,22 @@ test('OB och storhelg enligt § 10', () => {
   assert.deepEqual(sp, { enkel: 180, kval: 60, storhelg: 0 })
   assert.equal(obPay(sp).toFixed(2), (3 * 24.54 + 54.76).toFixed(2))
 })
+import { monthlyTotals } from './overtime.js'
+test('OB och övertid per månad från schemat', () => {
+  const shifts = [
+    { start: new Date('2026-11-10T14:00'), end: new Date('2026-11-10T23:00') }, // 3 h enkel + 1 h kval
+    { start: new Date('2026-12-23T14:00'), end: new Date('2026-12-23T22:00') }, // 3 h storhelg
+    { start: new Date('2026-12-29T18:00'), end: new Date('2026-12-29T22:00') }, // extrapass, ligger som övertid
+  ]
+  const overtime = [
+    { starts_at: '2026-11-10T23:00', ends_at: '2026-11-11T00:30' },
+    { starts_at: '2026-12-29T18:00', ends_at: '2026-12-29T22:00' },
+  ]
+  const t = monthlyTotals(shifts, overtime, { salary: 43670 })
+  assert.deepEqual([t['2026-11'].enkel, t['2026-11'].kval, t['2026-11'].storhelg], [180, 60, 0])
+  assert.equal(t['2026-11'].otOther, 90)
+  // extrapasset ger bara övertid, ingen OB
+  assert.deepEqual([t['2026-12'].enkel, t['2026-12'].kval, t['2026-12'].storhelg, t['2026-12'].shifts], [0, 0, 180, 2])
+  assert.equal(t['2026-12'].otDay + t['2026-12'].otOther, 240)
+  assert.equal(t['2026-12'].ob.toFixed(2), (3 * 123.06).toFixed(2))
+})
