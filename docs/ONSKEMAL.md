@@ -2,9 +2,9 @@
 
 Alla önskemål som Magnus har bett om, och hur långt de har kommit. Listan uppdateras varje gång något byggs, mergas eller ändras.
 
-Samma lista finns överst i dokumentet [Hemappen – önskemål och förbättringsidéer](https://claude.ai/artifact/HD2vtyY5PeqVHSoAAcPiC9), som också har förbättringsidéerna 1–71. Båda uppdateras samtidigt.
+Samma lista finns överst i dokumentet [Hemappen – önskemål och förbättringsidéer](https://claude.ai/artifact/HD2vtyY5PeqVHSoAAcPiC9), som också har förbättringsidéerna 1–71 och genomgången 22 december med förslag 72–106. Båda uppdateras samtidigt.
 
-Senast uppdaterad: 2026-12-02 (appen anpassad till de 10 UI/UX-principerna).
+Senast uppdaterad: 2026-12-25 (databasändring 046 körd).
 
 **Status:** ✅ klart · 🟡 delvis eller väntar på någon · ⏳ pågår · ⬜ inte byggt (väntar på besked) · ⏸️ pausat
 
@@ -20,6 +20,9 @@ Senast uppdaterad: 2026-12-02 (appen anpassad till de 10 UI/UX-principerna).
 | 🟡 | Se Juhanis skolschema även andra hemmets veckor | Ingen kodändring behövs. Andra hemmet (eller Magnus) lägger in "Skola" på Juhani för sina veckor |
 | 🟡 | Egen medicin per hem | Byggt. Andra hemmet behöver trycka "Lägg till hos oss" |
 | ⬜ | Förbättringsförslag 42–71 i dokumentet | 49, 50, 63, 67 och småfel 60, 64 är klara. 58 bortvald. Resten väntar på att Magnus väljer |
+| 🟡 | Rätta felen 72–83: ändra händelser, nattpass, sommartid i notiserna, gästkoden, Vite, nekade ändringar, swish efter ny räkning, ändra räkningar, passerade hämtningar, glömt lösenord, export, bredd | Byggt 2026-12-23. Databasändring 046 och notisfunktionen är på plats (2026-12-25). Väntar på att Magnus mergar PR 22 |
+| ⬜ | Glömt lösenord: egen avsändare för mejlen | Knappen finns, men Supabase inbyggda mejl går bara till projektets egna adresser. Hör ihop med Brevo nedan |
+| ⬜ | Förslag 84–106 från genomgången 22 december (kortare Idag, lättläge, söndagsgenomgång, säkerhetskopia m.m.) | Väntar på att Magnus väljer |
 | ⬜ | Knapp "Visa på TV" med AirPlay-steg | Erbjuden. Riktig AirPlay-knapp går inte från en webbapp |
 | ⬜ | Lämna/hämta i morgonnotisen ("Du hämtar Juhani 14:00") | Erbjuden, inget svar |
 | ⬜ | Export av databasen till Home-app-mappen (backup) | Erbjuden. Supabase gratisplan har inga backuper |

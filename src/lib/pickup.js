@@ -47,17 +47,17 @@ export function dayWarnings({ events, kids, parents, pickups, dayStr, here, hand
       const p = pickups.find((x) => x.child_id === kid.id && x.day === dayStr && x.kind === kind)
       if (p?.both_parents) {
         const busy = parents.filter((m) => busyAt(events, m.id, at))
-        if (busy.length) out.push({ kid, kind, text: `Ni ska ${label} ${kid.name} tillsammans kl ${hm(at)} men ${busy.map((m) => m.name).join(' och ')} jobbar då` })
+        if (busy.length) out.push({ kid, kind, at, text: `Ni ska ${label} ${kid.name} tillsammans kl ${hm(at)} men ${busy.map((m) => m.name).join(' och ')} jobbar då` })
       } else if (p?.person_id) {
-        if (busyAt(events, p.person_id, at)) out.push({ kid, kind, text: `${nameOf(p.person_id)} ska ${label} ${kid.name} kl ${hm(at)} men jobbar då` })
+        if (busyAt(events, p.person_id, at)) out.push({ kid, kind, at, text: `${nameOf(p.person_id)} ska ${label} ${kid.name} kl ${hm(at)} men jobbar då` })
       } else if (!p?.person_name && parents.length && parents.every((m) => busyAt(events, m.id, at))) {
-        out.push({ kid, kind, text: `Alla jobbar när ${kid.name} ska ${label}s kl ${hm(at)}` })
+        out.push({ kid, kind, at, text: `Alla jobbar när ${kid.name} ska ${label}s kl ${hm(at)}` })
       }
     }
   }
   for (const h of handover || []) {
     const busy = parents.filter((m) => busyAt(events, m.id, h.at))
-    if (busy.length && busy.length === parents.length) out.push({ kid: h.kid, kind: 'byte', text: `Bytet kl ${hm(h.at)} krockar med jobb för ${busy.map((m) => m.name).join(' och ')}` })
+    if (busy.length && busy.length === parents.length) out.push({ kid: h.kid, kind: 'byte', at: h.at, text: `Bytet kl ${hm(h.at)} krockar med jobb för ${busy.map((m) => m.name).join(' och ')}` })
   }
   return out
 }

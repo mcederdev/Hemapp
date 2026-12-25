@@ -19,6 +19,10 @@ Europe/Stockholm (`vitest.config.js`), så datumtesterna ger samma svar på alla
 | `quickadd.test.js` | Snabbinmatningen (pluset på Idag) |
 | `pickup.test.js` | Lämna och hämta: VAB döljer hämtningen |
 | `pickup-page.test.jsx` | Sidan Lämna och hämta ritas upp utan krasch (även med VAB) |
+| `event-form.test.js` | Ny och ändrad händelse: nattpass, ett tillfälle eller hela serien |
+| `server-tid.test.js` | Notiserna i svensk tid över sommartid, och att servern har samma filer som appen |
+| `outbox.test.js` | Ändringar utan nät som servern nekar ligger kvar |
+| `genomgang.test.js` | Kvar att swisha, räkningar som slutar, exporten, svenska inloggningsfel |
 
 Tester vars namn börjar med **Fixad bugg:** var röda när testsviten skrevs (2026-11-12) och
 visade fel i koden. De är rättade nu och ska förbli gröna. Hittar du ett nytt fel: skriv ett test

@@ -16,11 +16,16 @@ export const billMonths = (b) => (b.kind === 'once' ? 0 : Number(b.every_months)
 // Syns räkningen i månaden (första dagen i månaden)?
 export function billInMonth(b, month) {
   if (b.kind === 'once') return b.month === month
+  // ended_month = första månaden den inte längre gäller (äldre månader ändras inte när en räkning slutar eller ändras)
+  if (b.ended_month && month >= b.ended_month) return false
   const n = billMonths(b)
   if (!b.month) return n === 1
   const d = monthsBetween(b.month, month)
   return d >= 0 && d % n === 0
 }
+
+// Finns räkningen i en tidigare månad än den här? Då frågar vi om ändringen ska gälla bakåt också.
+export const hasEarlier = (b, month) => b.kind !== 'once' && (!b.month || b.month < month)
 
 // Bilkostnader: nästa datum för en återkommande kostnad, och alla datum som passerats till och med t
 export const nextDay = (c) => addMonths(c.day, Number(c.every_months))

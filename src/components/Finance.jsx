@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTable } from '../useTable'
-import { splitBills } from '../lib/finance'
+import { splitBills, remaining } from '../lib/finance'
 import { swishUrl } from '../lib/swish'
 import { monthStart, addMonths, monthName, today } from '../lib/dates'
 import MemberPicker from './MemberPicker'
@@ -9,7 +9,7 @@ import Sheet, { Fab } from './Sheet'
 import Subscriptions from './Subscriptions'
 import Overtime from './Overtime'
 import { pickSub, shows } from '../lib/menu'
-import { billInMonth, billMonths, perText } from '../lib/repeat'
+import { billInMonth, billMonths, hasEarlier, perText } from '../lib/repeat'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
 
@@ -42,17 +42,25 @@ function Bills({ householdId, members, membersTable, go }) {
   const [paidBy, setPaidBy] = useState(null)
   const [every, setEvery] = useState(1) // 0 = bara denna månad, annars 1, 3 eller 12 månader
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const [removing, setRemoving] = useState(null)
 
   const monthBills = bills.rows.filter((b) => billInMonth(b, month))
   const fixed = monthBills.filter((b) => b.kind === 'fixed')
   const once = monthBills.filter((b) => b.kind === 'once')
+  const settled = settlements.rows.find((s) => s.month === month)
+  // En reglerad månad räknas med inkomsterna som gällde då
+  const oldIncomes = settled?.paid ? settled.incomes : null
   const result = splitBills(
-    parents.map((p) => ({ id: p.id, name: p.name, income: p.monthly_income })),
+    parents.map((p) => ({ id: p.id, name: p.name, income: oldIncomes?.[p.id] ?? p.monthly_income })),
     monthBills.map((b) => ({ amount: b.amount, paidBy: b.paid_by }))
   )
   const byId = Object.fromEntries(members.map((m) => [m.id, m]))
   const byName = Object.fromEntries(parents.map((m) => [m.name, m]))
-  const settled = settlements.rows.find((s) => s.month === month)
+  // Kvar att swisha: hela beloppet, eller bara skillnaden om räkningarna ändrats efter att månaden reglerades.
+  // Äldre regleringar saknar inkomster, så där räknas skillnaden bara om summan av räkningarna är en annan.
+  const untouched = settled?.paid && !settled.incomes && Math.round(settled.total_bills) === Math.round(result.totalBills)
+  const left = untouched ? [] : remaining(result.transfers, settled && { from: byId[settled.from_member]?.name, to: byId[settled.to_member]?.name, amount: settled.amount, paid: settled.paid })
   const history = [...settlements.rows].sort((a, b) => b.month.localeCompare(a.month))
 
   const add = (e) => {
@@ -63,10 +71,26 @@ function Bills({ householdId, members, membersTable, go }) {
     setName(''); setAmount(''); setAdding(false)
   }
   const markPaid = async (t) => {
-    const row = { month, from_member: byName[t.from]?.id, to_member: byName[t.to]?.id, amount: t.amount, total_bills: result.totalBills, paid: true, paid_at: new Date().toISOString() }
+    // Sparar vad som swishats totalt för månaden, inte bara den sista skillnaden
+    const full = result.transfers.length > 1 ? t : result.transfers[0]
+    const row = {
+      month, from_member: full ? byName[full.from]?.id : settled.from_member, to_member: full ? byName[full.to]?.id : settled.to_member, amount: full ? full.amount : 0,
+      total_bills: result.totalBills, paid: true, paid_at: new Date().toISOString(),
+      incomes: oldIncomes || Object.fromEntries(parents.map((p) => [p.id, Number(p.monthly_income) || 0]))
+    }
     if (settled) await settlements.update(settled.id, row)
     else await settlements.insert(row)
   }
+
+  // Ändra en räkning. Finns den i äldre månader sparas ändringen som en ny räkning från den här månaden,
+  // så att det som redan är betalt inte räknas om.
+  const saveEdit = async (b, v, all) => {
+    setEditing(null)
+    if (all || !hasEarlier(b, month)) return bills.update(b.id, v)
+    const made = await bills.insert({ ...v, kind: 'fixed', month, every_months: billMonths(b), ...(b.ended_month ? { ended_month: b.ended_month } : {}) })
+    if (made) await bills.update(b.id, { ended_month: month })
+  }
+  const askRemove = (b) => (hasEarlier(b, month) ? setRemoving(b) : confirm(`Ta bort ${b.name}?`) && bills.remove(b.id))
 
   return (
     <section>
@@ -85,6 +109,7 @@ function Bills({ householdId, members, membersTable, go }) {
               onBlur={(e) => membersTable.update(p.id, { monthly_income: Number(e.target.value) || 0 })} />
           </label>
         ))}
+        {oldIncomes && parents.some((p) => (oldIncomes[p.id] ?? 0) !== (Number(p.monthly_income) || 0)) && <p className="muted small">{monthName(month)} är reglerad och räknas med inkomsterna som gällde då.</p>}
         {parents.length < 2 && <p className="muted small">Bjud in den andra föräldern under Familj för att fördela räkningarna.</p>}
       </div>
 
@@ -113,12 +138,23 @@ function Bills({ householdId, members, membersTable, go }) {
         </Sheet>
         )}
         {monthBills.length === 0 && <p className="muted">Inga räkningar än. Tryck på + för att lägga till.</p>}
-        <BillList title="Återkommande" rows={fixed} byId={byId} onRemove={(id) => bills.remove(id)} />
-        <BillList title="Bara denna månad" rows={once} byId={byId} onRemove={(id) => bills.remove(id)} />
+        <BillList title="Återkommande" rows={fixed} byId={byId} onEdit={setEditing} onRemove={askRemove} />
+        <BillList title="Bara denna månad" rows={once} byId={byId} onEdit={setEditing} onRemove={askRemove} />
+        {monthBills.length > 0 && <p className="muted small">Tryck på en räkning för att ändra den.</p>}
         <div className="row between"><strong>Totalt</strong><strong>{kr(result.totalBills)}</strong></div>
       </div>
 
-      {result.totalBills > 0 && parents.length > 0 && (
+      {editing && <EditBill bill={editing} month={month} parents={parents} onSave={saveEdit} onClose={() => setEditing(null)} />}
+      {removing && (
+        <Sheet title={`Ta bort ${removing.name}`} onClose={() => setRemoving(null)}>
+          <div className="stack">
+            <button className="primary" onClick={() => { bills.update(removing.id, { ended_month: month }); setRemoving(null) }}>Från och med {monthName(month)}</button>
+            <button className="danger" onClick={() => { bills.remove(removing.id); setRemoving(null) }}>Alla månader, även äldre</button>
+          </div>
+        </Sheet>
+      )}
+
+      {(result.totalBills > 0 || left.length > 0) && parents.length > 0 && (
         <div className="card stack">
           <h3>Fördelning</h3>
           {result.rows.map((r) => (
@@ -127,26 +163,23 @@ function Bills({ householdId, members, membersTable, go }) {
               <div className="muted small">Ska stå för {kr(r.shouldPayKr)}, betalar själv {kr(r.paid)}</div>
             </div>
           ))}
-          {result.transfers.length === 0
-            ? <p className="swish">Ni är kvitt, ingen behöver swisha.</p>
-            : result.transfers.map((t, i) => {
-              const to = byName[t.to]
-              return (
-                <div key={i} className="swish stack">
-                  <span>{t.from} swishar <strong>{kr(t.amount)}</strong> till {t.to}</span>
-                  {settled?.paid
-                    ? <span className="ok">✓ Swishat {new Date(settled.paid_at).toLocaleDateString('sv-SE')}</span>
-                    : (
-                      <div className="row wrap">
-                        {to?.phone
-                          ? <a className="button primary" href={swishUrl(to.phone, t.amount, `Räkningar ${monthName(month)}`)}>Öppna Swish</a>
-                          : <button className="link" onClick={() => go('family')}>Lägg in {t.to}s mobilnummer för Swish-knapp</button>}
-                        <button onClick={() => markPaid(t)}>Markera som swishat</button>
-                      </div>
-                    )}
+          {settled?.paid && Number(settled.amount) > 0 && <p className="swish"><span className="ok">✓ {byId[settled.from_member]?.name} swishade {kr(settled.amount)} till {byId[settled.to_member]?.name} {new Date(settled.paid_at).toLocaleDateString('sv-SE')}</span></p>}
+          {result.transfers.length === 0 && left.length === 0 && <p className="swish">Ni är kvitt, ingen behöver swisha.</p>}
+          {left.map((t, i) => {
+            const to = byName[t.to]
+            return (
+              <div key={i} className="swish stack">
+                {settled?.paid && <span className="muted small">Räkningarna har ändrats sedan dess. Kvar att swisha:</span>}
+                <span>{t.from} swishar <strong>{kr(t.amount)}</strong> till {t.to}</span>
+                <div className="row wrap">
+                  {to?.phone
+                    ? <a className="button primary" href={swishUrl(to.phone, t.amount, `Räkningar ${monthName(month)}`)}>Öppna Swish</a>
+                    : <button className="link" onClick={() => go('family')}>Lägg in {t.to}s mobilnummer för Swish-knapp</button>}
+                  <button onClick={() => markPaid(t)}>Markera som swishat</button>
                 </div>
-              )
-            })}
+              </div>
+            )
+          })}
         </div>
       )}
 
@@ -167,22 +200,52 @@ function Bills({ householdId, members, membersTable, go }) {
   )
 }
 
-function BillList({ title, rows, byId, onRemove }) {
+function BillList({ title, rows, byId, onEdit, onRemove }) {
   if (!rows.length) return null
   return (
     <>
       <h4 className="day">{title}</h4>
       <ul className="list">
         {rows.map((b) => (
-          <SwipeRow key={b.id} onDelete={() => confirm(`Ta bort ${b.name}?`) && onRemove(b.id)}>
-            <span>{b.name}<span className="muted small"> · {byId[b.paid_by]?.name || '?'} betalar{billMonths(b) > 1 ? ` · ${perText(billMonths(b)).slice(1)}` : ''}</span></span>
+          <SwipeRow key={b.id} onDelete={() => onRemove(b)}>
+            <button type="button" className="link-inline bill-name" onClick={() => onEdit(b)} aria-label={`Ändra ${b.name}`}>{b.name}<span className="muted small"> · {byId[b.paid_by]?.name || '?'} betalar{billMonths(b) > 1 ? ` · ${perText(billMonths(b)).slice(1)}` : ''}</span></button>
             <span className="meta">
               <strong>{kr(b.amount)}</strong>
-              <button className="icon-btn del" onClick={() => confirm(`Ta bort ${b.name}?`) && onRemove(b.id)} aria-label="Ta bort">✕</button>
+              <button className="icon-btn del" onClick={() => onRemove(b)} aria-label={`Ta bort ${b.name}`}>✕</button>
             </span>
           </SwipeRow>
         ))}
       </ul>
     </>
+  )
+}
+
+function EditBill({ bill, month, parents, onSave, onClose }) {
+  const [name, setName] = useState(bill.name)
+  const [amount, setAmount] = useState(String(bill.amount))
+  const [paidBy, setPaidBy] = useState(bill.paid_by)
+  const [all, setAll] = useState(false)
+  const earlier = hasEarlier(bill, month)
+  return (
+    <Sheet title="Ändra räkning" onClose={onClose}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (name.trim() && amount) onSave(bill, { name: name.trim(), amount: Number(amount), paid_by: paidBy || parents[0]?.id }, all) }}>
+        <div className="row">
+          <input aria-label="Namn" value={name} onChange={(e) => setName(e.target.value)} required />
+          <input type="number" inputMode="decimal" step="any" aria-label="Belopp" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ maxWidth: 110 }} required />
+        </div>
+        <div className="row">
+          <span className="muted nowrap">Betalas av</span>
+          <MemberPicker members={parents} value={paidBy} onChange={setPaidBy} emptyLabel="Välj" />
+        </div>
+        {earlier && (
+          <div className="seg" role="group" aria-label="Vilka månader?">
+            <button type="button" className={all ? '' : 'active'} aria-pressed={!all} onClick={() => setAll(false)}>Från {monthName(month).split(' ')[0]}</button>
+            <button type="button" className={all ? 'active' : ''} aria-pressed={all} onClick={() => setAll(true)}>Alla månader</button>
+          </div>
+        )}
+        {earlier && <p className="muted small">{all ? 'Äldre månader räknas om.' : 'Äldre månader ändras inte.'}</p>}
+        <button className="primary">Spara</button>
+      </form>
+    </Sheet>
   )
 }

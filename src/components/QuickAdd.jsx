@@ -5,6 +5,7 @@ import { today, prettyDay } from '../lib/dates'
 import { simpleRrule } from '../lib/rrule'
 import { guessSection } from '../lib/sections'
 import { guessCategory } from '../lib/categories'
+import { eventTimes } from '../lib/eventForm'
 import { parseQuick, guessKind } from '../lib/quickadd'
 import { shows } from '../lib/menu'
 import Sheet, { Fab } from './Sheet'
@@ -55,8 +56,7 @@ function QuickSheet({ householdId, members, me, household, onClose }) {
     if (!text.trim()) return
     if (k === 'event') {
       const date = q.date || t
-      const starts = new Date(`${date}T${q.time || '00:00'}`)
-      const ends = q.endTime ? new Date(`${date}T${q.endTime}`) : null
+      const { starts, ends } = eventTimes(date, q.time, q.endTime)
       await events.insert({ title: q.title || text.trim(), starts_at: starts.toISOString(), ends_at: ends?.toISOString() || null, all_day: !q.time,
         member_id: q.member, rrule: simpleRrule(q.repeat), category: guessCategory(q.title, household?.category_rules || []) || null, remind_minutes: q.time ? 30 : 0 })
     } else if (k === 'item') {

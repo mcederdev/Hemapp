@@ -47,3 +47,18 @@ export function splitBills(people, bills) {
   }
   return { totalIncome, totalBills, rows, transfers }
 }
+
+// Vad som är kvar att swisha när månaden redan är reglerad men räkningarna ändrats efteråt.
+// transfers = [{ from, to, amount }] och settled = { from, to, amount, paid }, med samma sorts namn eller id.
+// Har det swishats för mycket vänds riktningen. Gäller två personer; fler än så delas inte upp i efterhand.
+export function remaining(transfers, settled) {
+  if (!settled?.paid) return transfers
+  if (transfers.length > 1) return []
+  const { from, to } = settled
+  const t = transfers[0]
+  const now = !t ? 0 : t.from === from && t.to === to ? t.amount : t.from === to && t.to === from ? -t.amount : null
+  if (now === null) return transfers
+  const left = Math.round(now - num(settled.amount))
+  if (!left) return []
+  return [left > 0 ? { from, to, amount: left } : { from: to, to: from, amount: -left }]
+}
