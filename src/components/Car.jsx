@@ -29,7 +29,7 @@ function CarMonth({ g, open, onToggle, isOwner, otherName, swish, onSettle, onUn
         <span className="chev" aria-hidden>›</span>
         <span className="grow">
           <strong className="cap">{title}</strong>
-          <span className="muted small"> · {g.costs.length} {g.costs.length === 1 ? 'kostnad' : 'kostnader'}</span>
+          {' '}<span className="muted small">{g.costs.length} {g.costs.length === 1 ? 'kostnad' : 'kostnader'}</span>
         </span>
         {g.settled && (rest ? <span key="rest" className="settled-tag rest">{kr(Math.abs(net))} kvar</span> : <span key="ok" className="settled-tag">✓ Reglerad</span>)}
         <strong>{kr(g.total)}</strong>

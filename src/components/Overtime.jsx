@@ -80,7 +80,7 @@ export default function Overtime({ householdId, me, household }) {
   const tours = s?.tours || {}
   const months = useMemo(() => monthlyTotals(shifts, mine, s, minOf(s), tours), [shifts, ot.rows, s])
   // Överliggningar i schemat som saknar turtider, de närmaste först
-  const missing = [...new Set(shifts.filter((o) => isLayover(o.start, o.end) && !tours[tourKey(o.start, o.title)]).map((o) => tourKey(o.start, o.title)))].sort()
+  const missing = [...new Set(shifts.filter((o) => isLayover(o.start, o.end) && !tours[tourKey(o.start, o.title)]).map((o) => tourKey(o.start, o.title)))].sort().reverse() // senaste månaden först, den turlistan ligger närmast till hands
   const [tourForm, setTourForm] = useState(null)
   // Fyll i flera överliggningar i rad: när en är sparad öppnas nästa på samma plats
   const nextTour = () => { const rest = missing.filter((x) => x !== tourForm.name); return tourForm.queue && rest[0] ? { name: rest[0], end1: '', start2: '', queue: true, n: tourForm.n + 1, of: tourForm.of } : null }
@@ -221,12 +221,12 @@ function MonthRow({ k, x, now, defaultOpen, paid, onPaid }) {
   const est = x.missing || !obRateKnown(k + '-01')
   return (
     <li className="tap stack" onClick={() => setOpen(!open)} aria-expanded={open}>
-      <div className="row between"><strong>{label[0].toUpperCase() + label.slice(1)}{k > now ? ' · planerat' : k === now ? ' · hittills + planerat' : ''}</strong><strong>{est ? '≈ ' : ''}{kr(x.ob + x.ot)}</strong></div>
+      <div className="row between"><strong>{label[0].toUpperCase() + label.slice(1)}{k > now ? ' · planerat' : k === now ? ' · hittills + planerat' : ''}</strong><strong className="nowrap">{est ? '≈ ' : ''}{kr(x.ob + x.ot)}</strong></div>
       {!open && <span className="muted small">OB {kr(x.ob)}{x.otCount ? ` · övertid ${kr(x.ot)}` : ''}</span>}
       {open && <div className="small ob-month">
         {['enkel', 'kval', 'storhelg'].map((t) => <div key={t} className="row between"><span>{OB_LABEL[t]}: {fmtH(x[t])}</span><span>{krx(x[t] / 60 * r[t])}</span></div>)}
         <div className="row between"><strong>OB totalt {obMin ? fmtH(obMin) : ''} · {x.shifts} pass</strong><strong>{krx(x.ob)}</strong></div>
-        <div className="row between mt"><span>Övertid {x.otCount ? `${fmtH(x.otDay + x.otOther)} · ${x.otCount} st` : '–'}{x.otOther ? ` (annan tid ${fmtH(x.otOther)})` : ''}</span><span>{krx(x.ot)}</span></div>
+        <div className="row between mt"><span>Övertid {x.otCount ? `${fmtH(x.otDay + x.otOther)} · ${x.otCount} st` : '–'}{x.otOther ? ` (annan tid ${fmtH(x.otOther)})` : ''}</span><span className="nowrap">{krx(x.ot)}</span></div>
         {!obRateKnown(k + '-01') && <p className="muted small">OB-beloppen för den här månaden är inte inlagda, så summan är uppskattad med närmaste kända belopp.</p>}
         {onPaid && k <= now && <PayCheck x={x} label={label} paid={paid} onSave={onPaid} />}
       </div>}

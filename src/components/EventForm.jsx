@@ -52,7 +52,7 @@ export default function EventForm({ events, members, rules, occ = null, date, on
       <form className="stack" onSubmit={save}>
         {series && (
           <div className="seg" role="group" aria-label="Vad ska ändras?">
-            <button type="button" className={one ? 'active' : ''} aria-pressed={one} onClick={() => setScope('one')}>Bara {prettyDay(iso(occ.start))}</button>
+            <button type="button" className={one ? 'active' : ''} aria-pressed={one} onClick={() => setScope('one')}>Bara {isFirst(occ) ? prettyDay(iso(occ.start)) : prettyDay(iso(occ.start)).replace(/^\S+ /, '')}</button>
             {!isFirst(occ) && <button type="button" className={scope === 'next' ? 'active' : ''} aria-pressed={scope === 'next'} onClick={() => setScope('next')}>Den och framtida</button>}
             <button type="button" className={scope === 'all' ? 'active' : ''} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>Alla</button>
           </div>
