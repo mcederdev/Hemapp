@@ -30,22 +30,22 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
       if (error) throw error
       reloadRegs()
       confirmSaved(`${monthLabel(res.month)} inläst`)
-      setMsg(`${monthLabel(res.month)}: ${res.count} turer inlästa${res.checked === res.count ? ', alla stämmer med registrets summor' : `, ${res.count - res.checked} stämmer inte med summorna och kan vara fel`}.`)
-      fetchTimes(res.month)
+      const note = `${monthLabel(res.month)}: ${res.count} turer inlästa${res.checked === res.count ? ', alla stämmer med registrets summor' : `, ${res.count - res.checked} stämmer inte med summorna och kan vara fel`}.`
+      setMsg(note)
+      fetchTimes(note)
     } catch (e) { alertError(e) } finally { setBusy(null) }
   }
 
   // Hämtar verkliga tider nu i stället för att vänta på nästa automatiska hämtning
-  const fetchTimes = async (month) => {
+  const fetchTimes = async (note = '') => {
     setBusy('fetch')
-    const today = new Date().toISOString().slice(0, 10)
-    const from = month ? `${month}-01` : new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)
-    const { data, error } = await supabase.functions.invoke('train-times', { body: { from: from > today ? today : from, to: today } })
+    const { data, error } = await supabase.functions.invoke('train-times', { body: {} })
     setBusy(null)
-    if (error) { setMsg('Kunde inte hämta tågtider just nu. De hämtas automatiskt var 30:e minut.'); return }
+    const pre = note ? note + ' ' : ''
+    if (error) { setMsg(pre + 'Kunde inte hämta tågtider just nu. De hämtas automatiskt var 30:e minut.'); return }
     reloadTrains()
-    if (data?.legs === 0) setMsg('Inga tåg att hämta för perioden.')
-    else setMsg(`Hämtade ${data?.fetched ?? 0} tåg, ${data?.arrived ?? 0} har kommit fram.`)
+    if (data?.legs === 0) setMsg(pre + 'Inga tåg i dina turer i går eller i dag.')
+    else setMsg(pre + `Hämtade ${data?.fetched ?? 0} tåg, ${data?.arrived ?? 0} har kommit fram.`)
   }
 
   const add = async (x) => {
@@ -92,14 +92,14 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
 
       {months.length > 0 && <>
         <button className="link small" disabled={!!busy} onClick={() => fetchTimes()}>{busy === 'fetch' ? 'Hämtar tågtider…' : 'Hämta tågtider nu'}</button>
-        <span className="muted small">Tågtiderna hämtas annars automatiskt var 30:e minut. Trafikverket sparar dem bara en kort tid.</span>
+        <span className="muted small">Tågtiderna hämtas automatiskt var 30:e minut. Trafikverket sparar dem bara ett dygn eller två, så turer från innan registret laddades upp får inga tider.</span>
         {past.length > 0 && <button className="link small" onClick={() => setShowTours(!showTours)}>{showTours ? 'Dölj mina turer' : `Mina turer i registret (${past.length})`}</button>}
         {showTours && <ul className="list small">
           {past.map((t) => (
             <li key={t.shift.key} className="stack">
               <span>{prettyDay(t.day)} · {t.shift.title}{t.plan && t.plan.variant !== t.shift.title ? ` (${t.plan.variant})` : ''}</span>
               {!t.plan && <span className="muted">Finns inte i registret</span>}
-              {t.trains.map((x) => <span key={x.train + x.depDay} className="muted">Tåg {x.train} {x.from || ''}{x.to ? `→${x.to}` : ''} {x.dep}–{x.arr}{x.canceled ? ' · inställt' : x.delay == null ? ' · ingen tid än' : x.delay > 0 ? ` · ${x.delay} min sent` : ' · i tid'}</span>)}
+              {t.trains.map((x) => <span key={x.train + x.depDay} className="muted">Tåg {x.train} {x.from || ''}{x.to ? `→${x.to}` : ''} {x.dep}–{x.arr}{x.canceled ? ' · inställt' : x.delay == null ? (x.row ? ' · ingen tid än' : ' · ingen tid hämtad') : x.delay > 0 ? ` · ${x.delay} min sent` : ' · i tid'}</span>)}
             </li>
           ))}
         </ul>}

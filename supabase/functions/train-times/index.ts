@@ -38,7 +38,8 @@ Deno.serve(async (req) => {
   const today = localDay(new Date())
   let from = /^\d{4}-\d{2}-\d{2}$/.test(body.from) ? body.from : addDays(today, -1)
   const to = /^\d{4}-\d{2}-\d{2}$/.test(body.to) && body.to <= today ? body.to : today
-  if (from < addDays(to, -31)) from = addDays(to, -31)
+  // Trafikverket har bara verkliga tider något dygn bakåt (provat 2026-12-26), äldre dagar ger inget
+  if (from < addDays(today, -2)) from = addDays(today, -2)
 
   let q = db.from('tour_registers').select('member_id, household_id, month, tours, members!inner(user_id)')
   if (onlyUser) q = q.eq('members.user_id', onlyUser)
