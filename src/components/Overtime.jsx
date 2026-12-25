@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import { useTable } from '../useTable'
 import { today, prettyDay } from '../lib/dates'
-import { splitOvertime, overtimePay, rates, fmtH, reportDay } from '../lib/overtime'
+import { splitOvertime, overtimePay, rates, fmtH, reportDay, splitOb, obPay, OB_RATES, OB_RATES_FROM } from '../lib/overtime'
 import Sheet from './Sheet'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
@@ -32,6 +32,7 @@ export default function Overtime({ householdId, me }) {
   const [editSalary, setEditSalary] = useState(false)
   const [form, setForm] = useState(null)
   const [showOld, setShowOld] = useState(false)
+  const [obForm, setObForm] = useState(null)
   const t = today()
   const mine = ot.rows.filter((r) => r.member_id === me.id)
   const open = mine.filter((r) => !r.reported_at).sort((a, b) => a.starts_at.localeCompare(b.starts_at))
@@ -89,8 +90,12 @@ export default function Overtime({ householdId, me }) {
         <p className="muted small">Lön {kr(s.salary)} / {s.div_day || 94} och / {s.div_other || 72}. Semestertillägg ingår. {minOf(s) ? 'Under 15 minuter i följd ersätts inte. ' : ''}<button className="link small" onClick={() => setEditSalary(true)}>Ändra lön</button></p>
       </div>
 
+      <button className="wide mt" onClick={() => setObForm({ day: t, from: '', to: '' })}>🌙 Räkna ut OB och storhelgstillägg</button>
+
       {done.length > 0 && <button className="link small mt" onClick={() => setShowOld(!showOld)}>{showOld ? 'Dölj rapporterad' : `Visa rapporterad övertid (${done.length})`}</button>}
       {showOld && <ul className="list">{done.map((x) => <Row key={x.id} x={x} s={s} onOpen={() => {}} />)}</ul>}
+
+      {obForm && <ObSheet f={obForm} setF={setObForm} />}
 
       {form && (
         <Sheet title={form.id ? 'Ändra övertid' : 'Övertid'} onClose={() => setForm(null)}>
@@ -127,6 +132,42 @@ export default function Overtime({ householdId, me }) {
   )
 }
 
+const OB_LABEL = { storhelg: 'Storhelg', kval: 'Kvalificerad OB', enkel: 'Enkel OB' }
+function ObLines({ sp }) {
+  const kinds = ['storhelg', 'kval', 'enkel'].filter((k) => sp[k] > 0)
+  if (!kinds.length) return <span className="muted">Ingen OB på det här passet.</span>
+  const tot = kinds.reduce((a, k) => a + sp[k], 0)
+  return <>
+    {kinds.map((k) => <div key={k} className="row between"><span>{OB_LABEL[k]}: {fmtH(sp[k])}</span><span>{krx(sp[k] / 60 * OB_RATES[k])}</span></div>)}
+    <div className="row between"><strong>OB totalt {fmtH(tot)}</strong><strong>{krx(obPay(sp))}</strong></div>
+  </>
+}
+
+// Kalkylator för OB och storhelg på ett ordinarie pass. Sparar inget.
+function ObSheet({ f, setF }) {
+  const sp = f.from && f.to ? (() => { const [st, en] = toRange(f.day, f.from, f.to); return splitOb(st, en) })() : null
+  return (
+    <Sheet title="OB och storhelg" onClose={() => setF(null)}>
+      <div className="stack">
+        <p className="muted small">Fyll i ditt ordinarie pass, som det var schemalagt.</p>
+        <label className="field"><span className="muted small">Dag</span><input type="date" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} /></label>
+        <div className="row">
+          <label className="field"><span className="muted small">Från</span><input type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
+          <label className="field"><span className="muted small">Till</span><input type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+        </div>
+        {sp && <div className="card small"><ObLines sp={sp} /></div>}
+        <p className="muted small">⚠️ Övertid ger aldrig OB eller storhelgstillägg. Tar du ett extrapass eller blir kvar 1–2 timmar räknas den tiden bara som övertid. Räkna den under ”Lägg till / räkna ut övertid”.</p>
+        <div className="card small">
+          <div className="row between"><span>Enkel (19–22 vardagar)</span><strong>{krx(OB_RATES.enkel)}/h</strong></div>
+          <div className="row between"><span>Kvalificerad (natt 22–06, helg fre 19–mån 07, klämdagar)</span><strong>{krx(OB_RATES.kval)}/h</strong></div>
+          <div className="row between"><span>Storhelg (påsk, pingst, midsommar, jul, nyår, 6 juni)</span><strong>{krx(OB_RATES.storhelg)}/h</strong></div>
+          <p className="muted small">Belopp från {OB_RATES_FROM}, semestertillägg ingår.</p>
+        </div>
+      </div>
+    </Sheet>
+  )
+}
+
 function Row({ x, s, onOpen }) {
   const sp = split(x, s)
   return (
@@ -152,6 +193,9 @@ export function EventOvertime({ occ, householdId, me }) {
   const n = Number(mins) || 0
   const range = n > 0 ? new Date(planned.getTime() + n * 60000) : null
   const sp = range ? splitOvertime(planned, range, { minMinutes: minOf(s) }) : null
+  // OB för det schemalagda passet (inte för övertiden)
+  const obAll = occ.end && occ.end > occ.start ? splitOb(occ.start, occ.end) : null
+  const ob = obAll && obAll.enkel + obAll.kval + obAll.storhelg > 0 ? obAll : null
   const save = async () => {
     if (!sp || sp.short) { if (row) await ot.remove(row.id); return }
     const v = { member_id: me.id, day: dayStr, starts_at: planned.toISOString(), ends_at: range.toISOString(), event_id: occ.id }
@@ -159,11 +203,12 @@ export function EventOvertime({ occ, householdId, me }) {
   }
   return (
     <div className="card stack ot-event">
-      <strong>⏱️ Övertid</strong>
+      <strong>⏱️ Övertid och OB</strong>
       <div className="row">
         <span className="muted small grow">Planerat slut {hm(planned.toISOString())}. Övertid i minuter:</span>
         <input inputMode="numeric" placeholder="t.ex. 53" value={mins} onChange={(e) => setMins(e.target.value.replace(/\D/g, '').slice(0, 4))} style={{ maxWidth: 90 }} />
       </div>
+      {ob && <div className="small"><ObLines sp={ob} />{n > 0 && <div className="muted">Övertiden efter {hm(planned.toISOString())} ger ingen OB.</div>}</div>}
       {sp && <span className="small">Faktiskt slut <strong>{hm(range.toISOString())}</strong> · {sp.short ? `under ${minOf(s)} minuter ersätts inte` : `${fmtH(sp.total)} övertid${s?.salary ? ` ≈ ${kr(overtimePay(sp, s))}` : ''}`}</span>}
       {(mins || row) && <button className="primary" onClick={save}>{row ? 'Uppdatera övertid' : 'Spara övertid'}</button>}
       {row && <span className="muted small">✓ Sparad{row.reported_at ? ' och rapporterad' : ', samlas under Ekonomi → Övertid'}</span>}

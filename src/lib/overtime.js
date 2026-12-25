@@ -57,3 +57,58 @@ export function reportDay(dayStr) {
   const [y, m] = dayStr.split('-').map(Number)
   return ymd(new Date(y, m, -1, 12))
 }
+
+// ── OB och storhelg (§ 10 Mom 1 och Mom 1.5) ──────────────────────────────
+// Betalas bara för ordinarie arbetstid. Övertid (extrapass eller när man blir kvar) ger aldrig OB eller storhelg.
+// Belopp per timme från 2026-05-01, semestertillägg ingår. Uppdatera här när avtalet räknas upp.
+export const OB_RATES = { enkel: 24.54, kval: 54.76, storhelg: 123.06 }
+export const OB_RATES_FROM = '2026-05-01'
+
+const at = (dayStr, h) => new Date(`${dayStr}T${pad(h)}:00`)
+const shift = (dayStr, n) => plus(new Date(dayStr + 'T12:00'), n)
+const sunOrHoliday = (dayStr) => new Date(dayStr + 'T12:00').getDay() === 0 || isRed(dayStr)
+// Vardag = mån–fre som inte är helgdag eller afton
+const isWeekday = (dayStr) => { const wd = new Date(dayStr + 'T12:00').getDay(); return wd >= 1 && wd <= 5 && !isRed(dayStr) }
+const nextWeekday = (dayStr) => { let d = shift(dayStr, 1); while (!isWeekday(d)) d = shift(d, 1); return d }
+// Från kl 19 dagen före till kl 07 närmast följande vardag
+const eveToWeekday = (dayStr) => [at(shift(dayStr, -1), 19), at(nextWeekday(dayStr), 7)]
+
+const obCache = {}
+function obWindows(y) {
+  if (obCache[y]) return obCache[y]
+  const e = easter(y), ed = ymd(e)
+  const midsommarafton = shift(satBetween(y, 6, 20), -1)
+  const storhelg = [
+    [at(shift(ed, -3), 19), at(shift(ed, 2), 7)], // dagen före långfredagen kl 19 – dagen efter annandag påsk kl 07
+    ...[shift(ed, 48), midsommarafton, `${y}-12-24`, `${y}-12-31`].map(eveToWeekday), // pingst-, midsommar-, jul-, nyårsafton
+    [at(`${y}-06-06`, 0), at(`${y}-06-07`, 0)], // nationaldagen
+  ]
+  const kval = [`${y}-01-06`, `${y}-05-01`, shift(ed, 39)].map(eveToWeekday) // trettondagen, första maj, Kristi himmelsfärd
+  return (obCache[y] = { storhelg, kval })
+}
+const inAny = (t, list) => list.some(([a, b]) => t >= a && t < b)
+
+// Vilket tillägg gäller just den här minuten: 'storhelg', 'kval', 'enkel' eller null
+export function obKind(t) {
+  const y = t.getFullYear()
+  const w = [obWindows(y), obWindows(y - 1)]
+  if (w.some((x) => inAny(t, x.storhelg))) return 'storhelg'
+  if (w.some((x) => inAny(t, x.kval))) return 'kval'
+  const wd = t.getDay(), h = t.getHours(), ds = ymd(t)
+  if ((wd === 5 && h >= 19) || wd === 6 || wd === 0 || (wd === 1 && h < 7)) return 'kval'
+  if (!sunOrHoliday(ds) && sunOrHoliday(shift(ds, -1)) && sunOrHoliday(shift(ds, 1))) return 'kval' // klämdag
+  if (h >= 22 || h < 6) return 'kval'
+  if (h >= 19) return 'enkel'
+  return null
+}
+
+// Minuter per tillägg för ett ordinarie pass
+export function splitOb(start, end) {
+  const out = { enkel: 0, kval: 0, storhelg: 0 }
+  for (let t = new Date(start); t < end; t = new Date(t.getTime() + 60000)) {
+    const k = obKind(t)
+    if (k) out[k]++
+  }
+  return out
+}
+export const obPay = (sp, r = OB_RATES) => (sp.enkel * r.enkel + sp.kval * r.kval + sp.storhelg * r.storhelg) / 60

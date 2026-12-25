@@ -556,3 +556,27 @@ test('bil: kostnader per månad och reglerade månader', () => {
   assert.equal(m[1].settled, true)
   assert.equal(m[0].settled, false)
 })
+import { obKind, splitOb, obPay } from './overtime.js'
+test('OB och storhelg enligt § 10', () => {
+  const k = (s) => obKind(new Date(s))
+  // vanlig tisdag: enkel 19–22, kvalificerad 22–06
+  assert.deepEqual([k('2026-11-10T18:59'), k('2026-11-10T19:00'), k('2026-11-10T22:00'), k('2026-11-11T05:59'), k('2026-11-11T06:00')], [null, 'enkel', 'kval', 'kval', null])
+  // helg fre 19 – mån 07
+  assert.deepEqual([k('2026-11-13T18:59'), k('2026-11-13T19:00'), k('2026-11-15T12:00'), k('2026-11-16T06:59'), k('2026-11-16T07:00')], [null, 'kval', 'kval', 'kval', null])
+  // jul: 23 dec kl 19 – första vardagen efter (mån 28 dec) kl 07
+  assert.deepEqual([k('2026-12-23T18:59'), k('2026-12-23T19:00'), k('2026-12-28T06:59'), k('2026-12-28T07:00')], [null, 'storhelg', 'storhelg', null])
+  // nyår: 30 dec kl 19 – mån 4 jan 2027 kl 07
+  assert.deepEqual([k('2026-12-30T19:00'), k('2027-01-01T12:00'), k('2027-01-04T06:59'), k('2027-01-04T07:00')], ['storhelg', 'storhelg', 'storhelg', null])
+  // påsk 2026: skärtorsdag 2 apr kl 19 – tis 7 apr kl 07
+  assert.deepEqual([k('2026-04-02T18:59'), k('2026-04-02T19:00'), k('2026-04-07T06:59'), k('2026-04-07T07:00')], [null, 'storhelg', 'storhelg', null])
+  // midsommar, pingst, nationaldagen
+  assert.equal(k('2026-06-18T19:00'), 'storhelg'); assert.equal(k('2026-06-22T07:00'), null)
+  assert.equal(k('2026-05-22T19:00'), 'storhelg'); assert.equal(k('2026-06-06T10:00'), 'storhelg')
+  // trettondagen 2027 (ons): 5 jan kl 19 – tor 7 jan kl 07 kvalificerad
+  assert.deepEqual([k('2027-01-05T19:00'), k('2027-01-06T12:00'), k('2027-01-07T07:00')], ['kval', 'kval', null])
+  // klämdag: mån 5 jan 2026 mellan söndag och trettondagen
+  assert.equal(k('2026-01-05T10:00'), 'kval')
+  const sp = splitOb(new Date('2026-11-10T14:00'), new Date('2026-11-10T23:00'))
+  assert.deepEqual(sp, { enkel: 180, kval: 60, storhelg: 0 })
+  assert.equal(obPay(sp).toFixed(2), (3 * 24.54 + 54.76).toFixed(2))
+})
