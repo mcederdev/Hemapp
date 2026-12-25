@@ -119,7 +119,8 @@ export function splitOb(start, end, skip = [], weight = null) {
 // ── Överliggning: tur över natten där man sover på annan ort ──
 // Känns igen som jobbpass som går över midnatt och är minst 12 timmar.
 export const isLayover = (start, end) => !!end && end - start >= 12 * 3600000 && ymd(start) !== ymd(end)
-export const KVARTSTID = 0.25
+// Kvartstid betalas med ¼ av tiden men ger ingen OB (stämt mot lönespec nov 2026: 28/11 2,97 h = bara 08:14–11:10)
+export const KVARTSTID = 0
 // Turlistan ändras varje månad: tider sparas per månad och tur, t.ex. "2026-11 M1L494"
 export const tourKey = (start, title) => `${ymd(start).slice(0, 7)} ${title}`
 const atTime = (dayStr, hhmm) => new Date(`${dayStr}T${hhmm}`)

@@ -117,7 +117,7 @@ export default function Overtime({ householdId, me, household }) {
       <ul className="list ob-months">
         {monthKeys.map((k) => <MonthRow key={k} k={k} x={months[k]} now={t.slice(0, 7)} defaultOpen={k <= t.slice(0, 7) && monthKeys.filter((m) => m <= t.slice(0, 7))[0] === k} />)}
       </ul>
-      <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger den obetalda vilan ingen OB och kvartstiden räknas som ¼.</p>
+      <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger varken obetald vila eller kvartstid OB.</p>
       {Object.keys(tours).length > 0 && <details className="small mt"><summary>Turregister ({Object.keys(tours).length})</summary>
         <ul className="list">{Object.entries(tours).sort().reverse().map(([name, v]) => <li key={name} className="tap" onClick={() => setTourForm({ name, ...v })}><span>{tourLabel(name)}</span><span className="muted">slut dag 1 {v.end1} · start dag 2 {v.start2}</span></li>)}</ul>
       </details>}
@@ -174,7 +174,7 @@ const tourLabel = (key) => { const [m, ...t] = key.split(' '); return /^\d{4}-\d
 function TourForm({ f, setF, onSave, onRemove }) {
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); onSave({ end1: f.end1, start2: f.start2 }) }}>
-      <p className="muted small">Kolla i månadens turlista, tiderna gäller bara {tourLabel(f.name).split(' · ')[1] || 'den här månaden'}. Obetald vila (normalt 22–06) ger ingen OB. Tiden från turslut till 22 och från 06 till turstart är kvartstid och räknas som ¼.</p>
+      <p className="muted small">Kolla i månadens turlista, tiderna gäller bara {tourLabel(f.name).split(' · ')[1] || 'den här månaden'}. Obetald vila (normalt 22–06) ger ingen OB. Kvartstiden (turslut till 22 och 06 till turstart) ger inte heller OB.</p>
       <div className="row">
         <label className="field"><span className="muted small">Turen slutar dag 1</span><input type="time" value={f.end1} onChange={(e) => setF({ ...f, end1: e.target.value })} required /></label>
         <label className="field"><span className="muted small">Turen börjar dag 2</span><input type="time" value={f.start2} onChange={(e) => setF({ ...f, start2: e.target.value })} required /></label>
