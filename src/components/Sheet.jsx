@@ -59,6 +59,31 @@ export default function Sheet({ title, onClose, children, tall = false }) {
     }
   }, [])
 
+  // Tangentbordet på iPhone lägger sig ovanpå sidan utan att krympa den, så en ruta längst ner hamnar bakom det.
+  // Bakgrunden följer därför den synliga delen av skärmen (visualViewport): rutan lägger sig direkt ovanför
+  // tangentbordet, och fältet man skriver i rullas fram inne i rutan.
+  useEffect(() => {
+    const vv = window.visualViewport, bg = bgRef.current
+    if (!vv || !bg) return
+    let raf = 0
+    const fit = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const kb = window.innerHeight - vv.height - vv.offsetTop
+        if (kb < 80 && vv.offsetTop < 1) { bg.classList.remove('kb'); bg.style.top = bg.style.height = ''; return }
+        bg.classList.add('kb')
+        bg.style.top = `${Math.round(vv.offsetTop)}px`
+        bg.style.height = `${Math.round(vv.height)}px`
+        const f = document.activeElement
+        if (f && sheetRef.current?.contains(f) && f.scrollIntoView) setTimeout(() => f.scrollIntoView({ block: 'nearest' }), 30)
+      })
+    }
+    fit()
+    vv.addEventListener('resize', fit)
+    vv.addEventListener('scroll', fit)
+    return () => { cancelAnimationFrame(raf); vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit) }
+  }, [])
+
   // Dra ner i greppet för att stänga. Uppåt gummibandar den lite och fjädrar tillbaka.
   const down = (e) => { drag.current = { y: e.touches[0].clientY, t: Date.now() } }
   const move = (e) => {

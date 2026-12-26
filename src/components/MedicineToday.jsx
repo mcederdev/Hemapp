@@ -68,8 +68,8 @@ export default function MedicineToday({ householdId, members, people, me, custod
             <Check checked={!!r.dose} onChange={() => take(r)} label={`${r.dose ? 'Ångra' : 'Bocka av'} ${r.m.name} ${r.label}`} />
             <MemberTag member={who(r.m)} size={24} />
             <span className="grow">
-              <strong>{r.m.name}</strong> <span className="muted small">{fmtN(r.amount)} {unitText(r.m.unit, r.amount)}</span>
-              <div className="small muted">{r.label.replace('kl', 'Kl')}{r.dose ? ` · ✓ ${byId[r.dose.taken_by]?.name || 'Någon'} ${hm(r.dose.taken_at)}` : r.late ? ' · inte tagen än' : ''}</div>
+              <strong>{r.m.name}</strong> <span className="muted small nowrap">{fmtN(r.amount)} {unitText(r.m.unit, r.amount)}</span>
+              <div className="small muted">{r.label.replace('kl', 'Kl')}{r.dose ? ` · ✓ ${byId[r.dose.taken_by]?.name || 'Någon'} ${hm(r.dose.taken_at)}` : r.late ? <span className="nowrap"> · inte tagen än</span> : ''}</div>
             </span>
             {!r.dose && <button className="chip" disabled={sent[r.m.id + r.slot]} onClick={() => remind(r)}>{sent[r.m.id + r.slot] ? 'Påmint' : 'Påminn'}</button>}
           </li>

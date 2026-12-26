@@ -100,7 +100,7 @@ function Bills({ householdId, members, membersTable, go }) {
 
   return (
     <section>
-      <div className="row between">
+      <div className="row between mb month-nav">
         <button onClick={() => setMonth(addMonths(month, -1))} aria-label="Förra månaden">‹</button>
         <h2 className="cap center-text">{monthName(month)}</h2>
         <button onClick={() => setMonth(addMonths(month, 1))} aria-label="Nästa månad">›</button>
