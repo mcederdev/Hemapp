@@ -51,7 +51,7 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
 
   const add = async (x) => {
     const note = suggestionNote(x, KIND_LABEL[x.kind] || x.kind)
-    if (await ot.insert({ member_id: me.id, day: x.day, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), note })) confirmSaved('Övertid tillagd')
+    if (await ot.insert({ member_id: me.id, day: x.day, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), note, kvarts_min: x.kvartsMin || 0 })) confirmSaved('Övertid tillagd')
   }
   const dismiss = async (x) => {
     const row = regRows.find((r) => r.month === x.day.slice(0, 7))
@@ -77,13 +77,13 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
 
       {counted.length > 0 && <ul className="list">
         {counted.map((x) => {
-          const sp = splitOvertime(x.start, x.end, { minMinutes })
+          const sp = splitOvertime(x.start, x.end, { minMinutes, kvartsMin: x.kvartsMin })
           return (
             <li key={x.key} className="stack">
               <span>{prettyDay(x.day)} · tåg {x.train} kom {x.delay} min sent</span>
               <span className="muted small">{hm(x.start)}–{hm(x.end)} {KIND_LABEL[x.kind] || x.kind} · {fmtH(x.minutes)}{s?.salary ? ` ≈ ${kr(overtimePay(sp, s))}` : ''}</span>
               {x.reason && <span className="small">Orsak: {x.reason}</span>}
-              {x.kind.includes('kvartstid') && <span className="muted small">Kvartstid är redan betald med en fjärdedel. Stäm av mot lönebeskedet hur den räknas.</span>}
+              {x.kind.includes('kvartstid') && <span className="muted small">{x.kvartsMin} min i kvartstid ger övertid för ¾, eftersom kvartstiden redan är betald med ¼.</span>}
               <div className="row"><button className="primary" onClick={() => add(x)}>Lägg till</button><button onClick={() => dismiss(x)}>Nej</button></div>
             </li>
           )

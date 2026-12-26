@@ -26,7 +26,10 @@ export function redDays(y) {
 export const isRed = (dayStr) => redDays(Number(dayStr.slice(0, 4))).has(dayStr)
 
 // Delar upp ett pass i minuter "vardag 06–20" och "annan tid"
-export function splitOvertime(start, end, { freeDay = false, minMinutes = 15 } = {}) {
+// kvartsMin: minuter av övertiden som låg i kvartstid. Kvartstiden är redan betald med ¼,
+// så de minuterna ger övertid för ¾ (lönespec 8 mars 2026: 70 min i kvartstid = 0,88 h).
+export const KVARTS_FACTOR = 0.75
+export function splitOvertime(start, end, { freeDay = false, minMinutes = 15, kvartsMin = 0 } = {}) {
   let day = 0, other = 0
   for (let t = new Date(start); t < end;) {
     const next = new Date(t); next.setSeconds(0, 0)
@@ -40,15 +43,22 @@ export function splitOvertime(start, end, { freeDay = false, minMinutes = 15 } =
     if (weekday && h >= 6 && h < 20) day += mins; else other += mins
     t = stop
   }
-  if (day + other < minMinutes || day + other <= 0) return { day: 0, other: 0, total: 0, short: true }
-  return { day, other, total: day + other }
+  const total = day + other
+  if (total < minMinutes || total <= 0) return { day: 0, other: 0, total: 0, short: true }
+  const kv = Math.min(Math.max(Number(kvartsMin) || 0, 0), total)
+  if (!kv) return { day, other, total }
+  // Avdraget för kvartstiden fördelas på vardag och annan tid efter hur stor del var och en är
+  const f = 1 - ((1 - KVARTS_FACTOR) * kv) / total
+  return { day: day * f, other: other * f, total: total * f, kvarts: kv, clock: total }
 }
 
+export const hours2 = (mins) => Math.round((mins / 60) * 100 + 1e-9) / 100
 export const rates = (s) => ({ day: Number(s?.salary) / Number(s?.div_day || 94), other: Number(s?.salary) / Number(s?.div_other || 72) })
 export function overtimePay(split, s) {
   if (!Number(s?.salary)) return 0
   const r = rates(s)
-  return (split.day / 60) * r.day + (split.other / 60) * r.other
+  // SJ avrundar timmarna till två decimaler före uträkningen (0,875 h blir 0,88 h)
+  return hours2(split.day) * r.day + hours2(split.other) * r.other
 }
 export const fmtH = (mins0) => { const mins = Math.round(mins0); const h = Math.floor(mins / 60), m = mins % 60; return h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min` }
 
@@ -182,7 +192,7 @@ export function monthlyTotals(shifts, overtime, s, minMinutes = 15, tours = {}) 
   }
   for (const o of overtime) {
     const st = new Date(o.starts_at)
-    const sp = splitOvertime(st, new Date(o.ends_at), { freeDay: o.free_day, minMinutes })
+    const sp = splitOvertime(st, new Date(o.ends_at), { freeDay: o.free_day, minMinutes, kvartsMin: o.kvarts_min })
     if (sp.short) continue
     const x = m(ymd(st).slice(0, 7))
     x.otDay += sp.day; x.otOther += sp.other; x.ot += overtimePay(sp, s); x.otCount++

@@ -84,7 +84,7 @@ export function layoverTimes(plan, startDay) {
 // Ett sent tåg skjuter allt efter sig. Fram till nästa tåg äts förseningen upp av pauser i tur och ordning:
 // betald rast och disponibel tid ger ingen övertid, men kvartstid och obetald tid som försvinner blir övertid.
 // Är det turens sista tåg blir resten övertid efter turslut.
-// delays = { [tågnummer]: minuter sent vid ankomst }. Ger [{ from, to, train, delay, kind }] i minuter från startdagens midnatt.
+// delays = { [tågnummer]: minuter sent vid ankomst }. Ger [{ from, to, train, delay, kind, kvarts }] i minuter (kvarts = minuter av biten som låg i kvartstid) från startdagens midnatt.
 const ABSORB_PAID = new Set(['betald_rast', 'disp'])
 export function delayOvertime(plan, startDay, delays) {
   if (!plan) return []
@@ -104,18 +104,18 @@ export function delayOvertime(plan, startDay, delays) {
       if (ABSORB_PAID.has(s.type)) left -= Math.min(left, len)
       else if (REST.has(s.type)) {
         const eat = Math.min(left, len)
-        push(out, { from: s.a, to: s.a + eat, train: t.train, delay, kind: s.type })
+        push(out, { from: s.a, to: s.a + eat, train: t.train, delay, kind: s.type, kvarts: s.type === 'kvartstid' ? eat : 0 })
         left -= eat
       }
     }
-    if (left > 0) push(out, { from: end, to: end + left, train: t.train, delay, kind: 'turslut' })
+    if (left > 0) push(out, { from: end, to: end + left, train: t.train, delay, kind: 'turslut', kvarts: 0 })
   })
   return out
 }
 // Slår ihop bitar som ligger kant i kant (t.ex. kvartstid som går över i obetald vila)
 function push(out, x) {
   const last = out[out.length - 1]
-  if (last && last.train === x.train && last.to === x.from) { last.to = x.to; if (last.kind !== x.kind) last.kind = `${last.kind}+${x.kind}` }
+  if (last && last.train === x.train && last.to === x.from) { last.to = x.to; last.kvarts += x.kvarts; if (last.kind !== x.kind) last.kind = `${last.kind}+${x.kind}` }
   else out.push(x)
 }
 
