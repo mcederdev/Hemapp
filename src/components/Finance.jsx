@@ -119,7 +119,7 @@ function Bills({ householdId, members, membersTable, go }) {
         {parents.length < 2 && <p className="muted small">Bjud in den andra föräldern under Familj för att fördela räkningarna.</p>}
       </div>
 
-      <div className="card stack">
+      <div className="card stack bill-card">
         <h3>Räkningar</h3>
         <Fab onClick={() => setAdding(true)} label="Ny räkning" />
         {adding && (
