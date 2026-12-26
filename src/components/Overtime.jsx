@@ -4,7 +4,7 @@ import { useTable } from '../useTable'
 import { today, prettyDay, monthName } from '../lib/dates'
 import { expandEvents } from '../lib/events'
 import { guessCategory } from '../lib/categories'
-import { splitOvertime, overtimePay, rates, fmtH, reportDay, shiftOb, isLayover, tourKey, obPay, monthlyTotals, obRates, obRateKnown, isShortOt } from '../lib/overtime'
+import { splitOvertime, overtimePay, rates, fmtH, reportDay, shiftOb, isLayover, tourKey, obPay, monthlyTotals, obRates, obRateKnown, isShortOt, hours2 } from '../lib/overtime'
 import { alertError } from '../lib/errors'
 import { confirmSaved } from '../lib/motion'
 import Sheet from './Sheet'
@@ -19,7 +19,7 @@ const minOf = (s) => (s?.min_minutes ?? 15)
 // Reglaget "Dölj 1–5 min" sparas per enhet. Det ändrar bara vad som visas, inget tas bort.
 const HIDE_KEY = 'hemapp_hide_short_ot'
 const readHide = () => { try { return localStorage.getItem(HIDE_KEY) === '1' } catch { return false } }
-const split = (r, s) => splitOvertime(new Date(r.starts_at), new Date(r.ends_at), { freeDay: r.free_day, minMinutes: minOf(s) })
+const split = (r, s) => splitOvertime(new Date(r.starts_at), new Date(r.ends_at), { freeDay: r.free_day, minMinutes: minOf(s), kvartsMin: r.kvarts_min })
 // Från- och tilltid samma dag, tilltid före fråntid = över midnatt
 export function toRange(day, from, to) {
   const s = new Date(`${day}T${from}`), e = new Date(`${day}T${to}`)
@@ -66,15 +66,15 @@ export default function Overtime({ householdId, me, household }) {
     for (const x of open) await ot.update(x.id, { reported_at: at })
     confirmSaved('Rapporterad')
   }
-  const editRow = (x) => setForm({ id: x.id, day: localDay(x.starts_at), from: hm(x.starts_at), to: hm(x.ends_at), free: x.free_day, note: x.note || '', reported: !!x.reported_at })
+  const editRow = (x) => setForm({ id: x.id, day: localDay(x.starts_at), from: hm(x.starts_at), to: hm(x.ends_at), free: x.free_day, note: x.note || '', kvarts: x.kvarts_min || '', reported: !!x.reported_at })
   const unreport = async () => { if (await ot.update(form.id, { reported_at: null })) { setForm(null); confirmSaved('Ligger under Att rapportera igen') } }
   const saveForm = async (e) => {
     e.preventDefault()
     const [st, en] = toRange(form.day, form.from, form.to)
-    const v = { member_id: me.id, day: form.day, starts_at: st.toISOString(), ends_at: en.toISOString(), free_day: form.free, note: form.note || null }
+    const v = { member_id: me.id, day: form.day, starts_at: st.toISOString(), ends_at: en.toISOString(), free_day: form.free, note: form.note || null, kvarts_min: Number(form.kvarts) || 0 }
     if (form.id ? await ot.update(form.id, v) : await ot.insert(v)) setForm(null)
   }
-  const preview = form?.from && form?.to ? (() => { const [st, en] = toRange(form.day, form.from, form.to); return splitOvertime(st, en, { freeDay: form.free, minMinutes: minOf(s) }) })() : null
+  const preview = form?.from && form?.to ? (() => { const [st, en] = toRange(form.day, form.from, form.to); return splitOvertime(st, en, { freeDay: form.free, minMinutes: minOf(s), kvartsMin: Number(form.kvarts) || 0 }) })() : null
   const rd = reportDay(t)
 
   // Jobbpass ur schemat (mina, med tid, kategori jobb) från ett år bakåt till nästa månads slut
@@ -197,13 +197,15 @@ export default function Overtime({ householdId, me, household }) {
                 setForm(next)
               }} /></label>
             <label className="row small"><input type="checkbox" checked={form.free} onChange={(e) => setForm({ ...form, free: e.target.checked })} /> Det var en arbetsfri dag för mig (räknas som annan tid)</label>
+            <label className="field"><span className="muted small">Varav i kvartstid (minuter, valfritt). Kvartstid är redan betald med ¼, så de minuterna ger övertid för ¾.</span><input inputMode="numeric" placeholder="0" value={form.kvarts || ''} onChange={(e) => setForm({ ...form, kvarts: e.target.value.replace(/\D/g, '') })} /></label>
             <input placeholder="Anteckning (valfritt)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             {preview && (
               <div className="card small">
                 {preview.short ? <span className="muted">Under {minOf(s)} minuter ersätts inte.</span> : <>
-                  {preview.day > 0 && <div className="row between"><span>Vardag 06–20: {fmtH(preview.day)}</span><span>{kr(preview.day / 60 * r.day)}</span></div>}
-                  {preview.other > 0 && <div className="row between"><span>Annan tid: {fmtH(preview.other)}</span><span>{kr(preview.other / 60 * r.other)}</span></div>}
-                  <div className="row between"><strong>Totalt {fmtH(preview.total)}</strong><strong>{kr(overtimePay(preview, s))}</strong></div>
+                  {preview.day > 0 && <div className="row between"><span>Vardag 06–20: {fmtH(preview.day)}</span><span>{kr(hours2(preview.day) * r.day)}</span></div>}
+                  {preview.other > 0 && <div className="row between"><span>Annan tid: {fmtH(preview.other)}</span><span>{kr(hours2(preview.other) * r.other)}</span></div>}
+                  {preview.kvarts > 0 && <span className="muted">{fmtH(preview.clock)} varav {preview.kvarts} min i kvartstid, som räknas till ¾.</span>}
+                  <div className="row between"><strong>Totalt {hours2(preview.total).toLocaleString('sv-SE')} h</strong><strong>{kr(overtimePay(preview, s))}</strong></div>
                 </>}
               </div>
             )}
@@ -308,7 +310,7 @@ function Row({ x, s, onOpen }) {
   return (
     <li className="tap" onClick={onOpen}>
       <span>{prettyDay(localDay(x.starts_at))} · {hm(x.starts_at)}–{hm(x.ends_at)}
-        <div className="muted small">{fmtH(sp.total)}{sp.other && sp.day ? ` (${fmtH(sp.other)} annan tid)` : sp.other ? ' · annan tid' : ''}{x.note ? ` · ${x.note}` : ''}{x.reported_at ? ' · ✓ rapporterad' : ''}</div></span>
+        <div className="muted small">{fmtH(sp.total)}{sp.kvarts ? ` (¾ av ${sp.kvarts} min kvartstid)` : ''}{sp.other && sp.day ? ` (${fmtH(sp.other)} annan tid)` : sp.other ? ' · annan tid' : ''}{x.note ? ` · ${x.note}` : ''}{x.reported_at ? ' · ✓ rapporterad' : ''}</div></span>
       <strong>{kr(overtimePay(sp, s))}</strong>
     </li>
   )

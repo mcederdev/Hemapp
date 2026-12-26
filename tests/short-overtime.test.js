@@ -23,3 +23,32 @@ describe('övertid under 6 minuter', () => {
     expect(d.otShort).toBeLessThan(d.ot)
   })
 })
+
+import { splitOvertime, overtimePay, hours2 } from '../src/lib/overtime.js'
+import { delayOvertime } from '../src/lib/turregister.js'
+
+describe('försening in i kvartstid', () => {
+  it('8 mars 2026: 70 min i kvartstid blir 0,88 h och 518,71 kr', () => {
+    // söndag 20:03–21:13 = kvalificerad (annan tid), månadslön 42 440
+    const sp = splitOvertime(new Date('2026-03-08T20:03'), new Date('2026-03-08T21:13'), { minMinutes: 0, kvartsMin: 70 })
+    expect(sp.clock).toBe(70)
+    expect(hours2(sp.other)).toBe(0.88)
+    expect(overtimePay(sp, { salary: 42440 }).toFixed(2)).toBe('518.71')
+  })
+  it('utan kvartstid räknas hela tiden, avrundad till två decimaler', () => {
+    const sp = splitOvertime(new Date('2026-03-08T20:03'), new Date('2026-03-08T21:13'), { minMinutes: 0 })
+    expect(overtimePay(sp, { salary: 42440 }).toFixed(2)).toBe((1.17 * 42440 / 72).toFixed(2))
+  })
+  it('förslaget vet hur många minuter som låg i kvartstid', () => {
+    const plan = { segments: [
+      { type: 'tag', train: '548', s: 1088, e: 1253, day: '2026-12-11' },
+      { type: 'gangtid', s: 1255, e: 1261, day: '2026-12-11' },
+      { type: 'kvartstid', s: 1261, e: 1320, day: '2026-12-11' },
+      { type: 'obetalt', s: 1320, e: 1440, day: '2026-12-11' },
+    ] }
+    const [x] = delayOvertime(plan, '2026-12-11', { 548: 70 })
+    expect(x.kind).toBe('kvartstid+obetalt')
+    expect(x.kvarts).toBe(59)
+    expect(x.to - x.from).toBe(70)
+  })
+})

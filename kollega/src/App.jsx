@@ -71,7 +71,7 @@ function Calculator() {
   const tourList = useMemo(() => shiftTours(shifts, regs, trainRows), [shifts, regs, trainRows])
   const suggestions = useMemo(() => trainSuggestions(tourList, st.manual, st.dismissed), [tourList, st.manual, st.dismissed])
   const otRows = useMemo(() => [
-    ...suggestions.map((x) => ({ id: x.key, auto: true, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), free_day: false, note: suggestionNote(x, KIND_LABEL[x.kind] || x.kind) })),
+    ...suggestions.map((x) => ({ id: x.key, auto: true, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), free_day: false, kvarts_min: x.kvartsMin || 0, note: suggestionNote(x, KIND_LABEL[x.kind] || x.kind) })),
     ...st.manual
   ], [suggestions, st.manual])
   const layovers = useMemo(() => autoLayovers(tourList, tourKey), [tourList])

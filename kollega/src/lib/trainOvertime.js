@@ -44,7 +44,7 @@ export function trainSuggestions(tours, existing = [], dismissed = []) {
       const key = `${t.day}|${x.train}|${x.from}`
       if (taken.has(start.getTime()) || skip.has(key)) continue
       const reason = t.trains.find((y) => y.train === x.train)?.row?.reason || null
-      out.push({ key, day: t.day, train: x.train, delay: x.delay, kind: x.kind, start, end, minutes: x.to - x.from, shift: t.shift, reason })
+      out.push({ key, day: t.day, train: x.train, delay: x.delay, kind: x.kind, start, end, minutes: x.to - x.from, kvartsMin: x.kvarts || 0, shift: t.shift, reason })
     }
   }
   return out.sort((a, b) => b.start - a.start)
