@@ -11,14 +11,41 @@ const hm = (d) => d.toTimeString().slice(0, 5)
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
 const monthLabel = (m) => { const s = monthName(m + '-01'); return s[0].toUpperCase() + s.slice(1) }
 
-// Ekonomi → Övertid: turregistret och övertid av försenade tåg.
+// Ekonomi → Övertid, förslag A (2026-12-26): förslagen ligger i Att göra, turregistret i en utfällbar rad.
 // tours och suggestions räknas i Overtime.jsx (de behövs också för OB per månad).
-export default function TrainOvertime({ me, householdId, regRows, reloadRegs, tours, suggestions, hiddenShort = 0, ot, s, minMinutes, reloadTrains }) {
+
+// Förslag på övertid från försenade tåg: ett kort per förslag med Lägg till och Nej
+export function TrainSuggestions({ me, regRows, reloadRegs, suggestions, ot, s, minMinutes }) {
+  const add = async (x) => {
+    const note = suggestionNote(x, KIND_LABEL[x.kind] || x.kind)
+    if (await ot.insert({ member_id: me.id, day: x.day, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), note, kvarts_min: x.kvartsMin || 0 })) confirmSaved('Övertid tillagd')
+  }
+  const dismiss = async (x) => {
+    const row = regRows.find((r) => r.month === x.day.slice(0, 7))
+    if (!row) return
+    const { error } = await supabase.from('tour_registers').update({ dismissed: [...(row.dismissed || []), x.key] }).eq('member_id', me.id).eq('month', row.month)
+    if (error) alertError(error); else reloadRegs()
+  }
+  return countedSuggestions(suggestions, minMinutes).map((x) => {
+    const sp = splitOvertime(x.start, x.end, { minMinutes, kvartsMin: x.kvartsMin })
+    return (
+      <div key={x.key} className="card stack todo-card">
+        <div className="row between"><span>Tåg {x.train} kom {x.delay} min sent</span>{!!s?.salary && <strong className="nowrap">{kr(overtimePay(sp, s))}</strong>}</div>
+        <span className="muted small">{prettyDay(x.day)} · {hm(x.start)}–{hm(x.end)} {KIND_LABEL[x.kind] || x.kind} · {fmtH(x.minutes)}{x.reason ? ` · Orsak: ${x.reason}` : ''}</span>
+        {x.kind.includes('kvartstid') && <span className="muted small">{x.kvartsMin} min i kvartstid ger övertid för ¾, eftersom kvartstiden redan är betald med ¼.</span>}
+        <div className="row"><button className="primary grow" onClick={() => add(x)}>Lägg till</button><button onClick={() => dismiss(x)}>Nej</button></div>
+      </div>
+    )
+  })
+}
+export const countedSuggestions = (list, minMinutes) => list.filter((x) => x.minutes >= minMinutes)
+
+// Turregistret: ladda upp, hämta tågtider och se mina turer
+export default function TrainRegister({ me, householdId, regRows, reloadRegs, tours, suggestions, hiddenShort = 0, minMinutes, reloadTrains }) {
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
   const [showTours, setShowTours] = useState(false)
   const months = regRows.map((r) => r.month).sort().reverse()
-
   const upload = async (file) => {
     if (!file) return
     setBusy('upload'); setMsg(null)
@@ -49,24 +76,11 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
     else setMsg(pre + `Hämtade ${data?.fetched ?? 0} tåg, ${data?.arrived ?? 0} har kommit fram.`)
   }
 
-  const add = async (x) => {
-    const note = suggestionNote(x, KIND_LABEL[x.kind] || x.kind)
-    if (await ot.insert({ member_id: me.id, day: x.day, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), note, kvarts_min: x.kvartsMin || 0 })) confirmSaved('Övertid tillagd')
-  }
-  const dismiss = async (x) => {
-    const row = regRows.find((r) => r.month === x.day.slice(0, 7))
-    if (!row) return
-    const { error } = await supabase.from('tour_registers').update({ dismissed: [...(row.dismissed || []), x.key] }).eq('member_id', me.id).eq('month', row.month)
-    if (error) alertError(error); else reloadRegs()
-  }
-
-  const counted = suggestions.filter((x) => x.minutes >= minMinutes)
-  const short = suggestions.length - counted.length
+  const short = suggestions.length - countedSuggestions(suggestions, minMinutes).length
   const past = tours.filter((t) => t.hasRegister && t.shift.start <= new Date()).sort((a, b) => b.shift.start - a.shift.start)
 
   return (
-    <div className="card stack mt train-ot">
-      <strong>🚆 Övertid från tågdata</strong>
+    <div className="stack train-ot">
       {!months.length && <p className="muted small">Ladda upp månadens turregister från SJ. Dina pass kopplas till turerna, och tågens verkliga tider hämtas från Trafikverket så att förseningar blir övertidsförslag.</p>}
       {months.length > 0 && <span className="muted small">Turregister: {months.map(monthLabel).join(', ')}</span>}
       <label className={`button wide ${months.length ? '' : 'primary'}`}>
@@ -75,21 +89,6 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
       </label>
       {msg && <span className="small">{msg}</span>}
 
-      {counted.length > 0 && <ul className="list">
-        {counted.map((x) => {
-          const sp = splitOvertime(x.start, x.end, { minMinutes, kvartsMin: x.kvartsMin })
-          return (
-            <li key={x.key} className="stack">
-              <span>{prettyDay(x.day)} · tåg {x.train} kom {x.delay} min sent</span>
-              <span className="muted small">{hm(x.start)}–{hm(x.end)} {KIND_LABEL[x.kind] || x.kind} · {fmtH(x.minutes)}{s?.salary ? ` ≈ ${kr(overtimePay(sp, s))}` : ''}</span>
-              {x.reason && <span className="small">Orsak: {x.reason}</span>}
-              {x.kind.includes('kvartstid') && <span className="muted small">{x.kvartsMin} min i kvartstid ger övertid för ¾, eftersom kvartstiden redan är betald med ¼.</span>}
-              <div className="row"><button className="primary" onClick={() => add(x)}>Lägg till</button><button onClick={() => dismiss(x)}>Nej</button></div>
-            </li>
-          )
-        })}
-      </ul>}
-      {months.length > 0 && !counted.length && <span className="muted small">Inga förseningar som ger övertid just nu.</span>}
       {hiddenShort > 0 && <span className="muted small">{hiddenShort} förslag på 1–5 min är dolda. Förseningarna sparas ändå för statistik.</span>}
       {short > 0 && <span className="muted small">{short} {short === 1 ? 'försening' : 'förseningar'} under {minMinutes} minuter räknas inte.</span>}
 

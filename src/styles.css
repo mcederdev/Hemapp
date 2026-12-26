@@ -1001,3 +1001,16 @@ body.fab-hidden .fab:not(.open) { transform: translateY(calc(100% + 90px)); opac
 .sheet-bg.kb .sheet { max-height: calc(100% - 8px); padding-bottom: 12px; }
 .sheet-bg.kb .sheet.tall { height: calc(100% - 8px); }
 .med-dose .grow { min-width: 0; }
+
+/* Övertid, förslag A (2026-12-26): en summa överst, Att göra-lista, resten i utfällbara rader */
+.ot-hero { gap: 2px; }
+.ot-hero .big-num { font-size: 2.1rem; line-height: 1.15; letter-spacing: -.01em; }
+.ot-todo-h { margin: 18px 0 8px; font-size: 1rem; }
+.todo-card { margin-bottom: 8px; }
+.todo-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; text-align: left; font: inherit; color: inherit; }
+button.todo-card.todo-row { padding: 12px 14px; box-sizing: border-box; }
+.todo-row.plain { background: none; border: none; padding: 0; min-height: 0; }
+.todo-card .row .grow { flex: 1; }
+.ot-more { margin-top: 18px; }
+.ot-page { padding-bottom: 72px; }
+.todo-row .link { color: var(--accent); }
