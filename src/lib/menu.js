@@ -1,4 +1,4 @@
-// Menyn: alla sidor i en ordning. De fem första som visas hamnar i bottenmenyn, resten under Mer.
+// Menyn: nio sidor i en ordning. De fem första som visas hamnar i bottenmenyn, resten under Mer.
 // Sparas per person på ens egen rad (members.menu = { order: [ids], hidden: [ids] }).
 export const PAGES = [
   { id: 'today', label: 'Idag', icon: 'home' },
@@ -6,38 +6,32 @@ export const PAGES = [
   { id: 'chores', label: 'Sysslor', icon: 'checks' },
   { id: 'calendar', label: 'Kalender', icon: 'calendar' },
   { id: 'meals', label: 'Mat', icon: 'food' },
+  { id: 'child', label: 'Barnet', icon: 'star' },
+  { id: 'money', label: 'Pengar & bil', icon: 'wallet' },
   { id: 'messages', label: 'Meddelanden', icon: 'chat' },
-  { id: 'finance', label: 'Ekonomi', icon: 'wallet' },
-  { id: 'kids', label: 'Barnens sida', icon: 'star' },
-  { id: 'vab', label: 'VAB & Sjukdagar', icon: 'thermo' },
-  { id: 'pickups', label: 'Lämna och hämta', icon: 'calendar' },
-  { id: 'car', label: 'Bilen', icon: 'car' },
-  { id: 'medicine', label: 'Medicin', icon: 'pill' },
-  { id: 'stats', label: 'Statistik', icon: 'chart' },
-  { id: 'reminders', label: 'Påminnelser & födelsedagar', icon: 'bell' },
-  { id: 'review', label: 'Söndagsgenomgång', icon: 'checks' },
-  { id: 'childinfo', label: 'Om barnet', icon: 'heart' },
-  { id: 'kitchen', label: 'Köksskärm (iPad)', icon: 'home' },
   { id: 'family', label: 'Familj & inställningar', icon: 'users' }
 ]
+// Samlingssidor: flera delar som flikar på samma sida. Delarna har kvar sina gamla id:n, så gamla länkar,
+// notiser och dolda delar (members.menu.hidden) fungerar som förut. [id, flikens namn, fullt namn]
+export const HUBS = {
+  calendar: [['calendar', 'Kalender'], ['pickups', 'Lämna & hämta', 'Lämna och hämta'], ['reminders', 'Årligt', 'Påminnelser & födelsedagar']],
+  child: [['kids', 'Stjärnor', 'Barnens sida'], ['childinfo', 'Om barnet'], ['medicine', 'Medicin'], ['vab', 'VAB', 'VAB & Sjukdagar']],
+  money: [['finance', 'Ekonomi'], ['car', 'Bilen']],
+  family: [['family', 'Familj'], ['stats', 'Statistik']]
+}
+const PARTS = Object.entries(HUBS).flatMap(([hub, parts]) => parts.map(([id, tab, full]) => ({ id, hub, tab, label: full || tab })))
+// Vilken sida i menyn en del hör till (en vanlig sida hör till sig själv)
+export const hubOf = (id) => PARTS.find((p) => p.id === id)?.hub || id
+export const partLabel = (id) => PARTS.find((p) => p.id === id)?.label || PAGES.find((p) => p.id === id)?.label || id
 // Kortare namn i bottenmenyn
-export const SHORT = { messages: 'Chatt', finance: 'Ekonomi', kids: 'Barnen', vab: 'VAB', pickups: 'Hämta', medicine: 'Medicin', reminders: 'Påminn', kitchen: 'Kök', family: 'Familj', review: 'Planera', childinfo: 'Barnet' }
+export const SHORT = { messages: 'Chatt', money: 'Pengar', family: 'Familj' }
 export const LOCKED = ['today', 'family']
-// Grupper på Mer-sidan. Sidorna ligger i den ordning man valt, inom sin grupp.
-export const GROUPS = [
-  ['Vardag', ['today', 'shopping', 'chores', 'calendar', 'meals']],
-  ['Familjen', ['messages', 'kids', 'childinfo', 'pickups', 'medicine', 'vab']],
-  ['Pengar och bil', ['finance', 'car']],
-  ['Planering', ['review', 'reminders', 'stats']],
-  ['Inställningar', ['family', 'kitchen']]
-]
-export const groupMore = (pages) => GROUPS.map(([name, ids]) => [name, pages.filter((p) => ids.includes(p.id))]).filter(([, list]) => list.length) // går inte att dölja
 export const BAR_SIZE = 5
 
 // Undersidor som går att dölja var för sig. Döljs en undersida (eller hela sidan) försvinner också
 // det som hör till den på andra ställen, t.ex. övertid i kalendern och notiser. Sparas som 'sida.under' i menu.hidden.
 export const SUBS = {
-  shopping: [['home', 'Slut hemma'], ['pantry', 'Skafferi', 'och bäst-före i Snart'], ['lists', 'Listor']],
+  shopping: [['home', 'Slut hemma'], ['pantry', 'Skafferi', 'och bäst-före i Snart']],
   finance: [['bills', 'Räkningar'], ['subs', 'Abonnemang', 'och uppsägningar i Snart'], ['overtime', 'Övertid', 'och övertid på jobbpass i kalendern']],
   vab: [['vab', 'VAB'], ['sick', 'Sjuk själv']],
   car: [['costs', 'Kostnader'], ['todo', 'Att göra', 'och bilens sysslor på Idag']],
@@ -54,10 +48,14 @@ export const shows = (key) => !isHidden(key)
 export const visibleSubs = (page) => (SUBS[page] || []).map(([id]) => id).filter((id) => shows(`${page}.${id}`))
 export const pickSub = (page, view, always = [], fallback) => (always.includes(view) || visibleSubs(page).includes(view) ? view : fallback || visibleSubs(page)[0] || always[0])
 
+// Synliga delar av en samlingssida, i ordning. Är sidan själv dold syns inga.
+export const visibleParts = (hub, hidden = current.hidden) => (HUBS[hub] || [[hub]]).map(([id]) => id).filter((id) => !hidden.includes(hub) && !isHidden(id, hidden))
+
 export function resolveMenu(menu) {
-  const o = menu?.order || []
+  // Gamla menyval (från tiden med 18 sidor) flyttas till den sida delen hör till nu
+  const o = [...new Set((menu?.order || []).map(hubOf))]
   const order = [...o.filter((id) => PAGES.some((p) => p.id === id)), ...PAGES.map((p) => p.id).filter((id) => !o.includes(id))]
   const hidden = (menu?.hidden || []).filter((id) => !LOCKED.includes(id))
-  const shown = order.filter((id) => !hidden.includes(id)).map((id) => PAGES.find((p) => p.id === id))
+  const shown = order.filter((id) => LOCKED.includes(id) || visibleParts(id, hidden).length > 0).map((id) => PAGES.find((p) => p.id === id))
   return { order, hidden, bar: shown.slice(0, BAR_SIZE), more: shown.slice(BAR_SIZE) }
 }

@@ -59,7 +59,7 @@ export default function Vab({ householdId, members, people, me }) {
 
   return (
     <section>
-      <h2>VAB & Sjukdagar</h2>
+      <h2 className="page-title">VAB & Sjukdagar</h2>
       <div className="seg mb">
         {shows('vab.vab') && <button className={view === 'vab' ? 'active' : ''} onClick={() => setView('vab')}>VAB{open.length > 0 ? ` (${open.length})` : ''}</button>}
         {shows('vab.sick') && <button className={view === 'sick' ? 'active' : ''} onClick={() => setView('sick')}>Sjuk själv</button>}

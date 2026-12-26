@@ -338,6 +338,29 @@ test('dolda undersidor', async () => {
   setMenuState(null)
 })
 
+test('färre sidor i menyn (140)', async () => {
+  const { resolveMenu, hubOf, visibleParts, PAGES } = await import('./menu.js')
+  assert.equal(PAGES.length, 9)
+  const def = resolveMenu(null)
+  assert.deepEqual(def.bar.map((p) => p.id), ['today', 'shopping', 'chores', 'calendar', 'meals'])
+  assert.deepEqual(def.more.map((p) => p.id), ['child', 'money', 'messages', 'family'])
+  // Gamla delar hamnar på sin samlingssida
+  assert.equal(hubOf('car'), 'money')
+  assert.equal(hubOf('vab'), 'child')
+  assert.equal(hubOf('pickups'), 'calendar')
+  assert.equal(hubOf('stats'), 'family')
+  assert.equal(hubOf('shopping'), 'shopping')
+  // En gammal egen ordning flyttas över: Ekonomi i bottenmenyn blir Pengar & bil
+  const old = resolveMenu({ order: ['today', 'finance', 'shopping', 'medicine', 'calendar', 'car', 'kitchen', 'review'], hidden: [] })
+  assert.deepEqual(old.bar.map((p) => p.id), ['today', 'money', 'shopping', 'child', 'calendar'])
+  // Dolda delar syns inte som flikar, och en sida där allt är dolt försvinner ur menyn
+  assert.deepEqual(visibleParts('money', ['car']), ['finance'])
+  assert.deepEqual(visibleParts('calendar', ['calendar']), [])
+  const allHidden = resolveMenu({ hidden: ['finance', 'car'] })
+  assert.ok(!allHidden.more.some((p) => p.id === 'money'))
+  assert.ok(resolveMenu({ hidden: ['family'] }).more.some((p) => p.id === 'family'))
+})
+
 test('snabb inmatning', async () => {
   const { parseQuick, guessKind } = await import('./quickadd.js')
   const members = [{ id: 'j', name: 'Juhani' }, { id: 'm', name: 'Mamma' }]

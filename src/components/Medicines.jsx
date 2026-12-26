@@ -56,7 +56,7 @@ export default function Medicines({ householdId, members, custody, linked }) {
 
   return (
     <section>
-      <h2>Medicin</h2>
+      <h2 className="page-title">Medicin</h2>
       {meds.rows.length === 0 && <p className="muted">Lägg till en medicin med +. Appen räknar ut när flaskan tar slut och påminner i tid.</p>}
       {[...kidsFirst, null].map((person) => {
         const all = meds.rows.filter((m) => person ? m.member_id === person.id : !byId[m.member_id])
