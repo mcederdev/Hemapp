@@ -986,3 +986,18 @@ body.fab-hidden .fab:not(.open) { transform: translateY(calc(100% + 90px)); opac
 .menu-subs-2 { padding-left: 26px; }
 .expand-head strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .expand-sum { flex-shrink: 1; margin-left: 8px; }
+
+/* Designbuggar 2026-12-26 */
+/* Middag ikväll i full bredd: knapparna bryts till en ny rad i stället för att sticka ut ur kortet */
+.hero .row { flex-wrap: wrap; gap: 8px; }
+/* Ekonomi: luft mellan månadsväljaren och kortet under, och pilar som är lätta att träffa */
+.month-nav h2 { margin: 0; }
+.month-nav > button { min-width: 44px; min-height: 44px; }
+/* Långa förslag (t.ex. "Abonnemang: säga upp eller förhandla") får plats på smala telefoner */
+.chips .chip { max-width: 100%; white-space: normal; text-align: left; }
+.shop-add .chips .chip { max-width: none; white-space: nowrap; flex: none; }
+/* Rutor med tangentbordet uppe: bakgrunden följer den synliga delen (Sheet.jsx), rutan lägger sig ovanför tangentbordet */
+.sheet-bg.kb { bottom: auto; transition: height .2s cubic-bezier(.2, .8, .2, 1); }
+.sheet-bg.kb .sheet { max-height: calc(100% - 8px); padding-bottom: 12px; }
+.sheet-bg.kb .sheet.tall { height: calc(100% - 8px); }
+.med-dose .grow { min-width: 0; }

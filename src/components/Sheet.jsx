@@ -48,7 +48,9 @@ export default function Sheet({ title, onClose, children, tall = false }) {
     const o = tapOrigin()
     const r = el.getBoundingClientRect()
     const s = o?.getBoundingClientRect()
-    if (s && s.height > 0 && s.height < r.height && s.top < r.bottom) {
+    // Bara rader och breda knappar växer fram på plats. Från en liten knapp (som plusknappen) blev rutan
+    // halvt avklippt från vänster medan tangentbordet åkte upp, så då glider den upp i stället.
+    if (s && s.height > 0 && s.height < r.height && s.top < r.bottom && s.width >= r.width * 0.5) {
       const L = Math.max(0, s.left - r.left), R = Math.max(0, r.right - s.right), B = Math.max(0, r.height - s.height)
       el.animate([
         { transform: `translateY(${s.top - r.top}px)`, clipPath: `inset(0px ${R}px ${B}px ${L}px round 12px)` },
@@ -57,6 +59,31 @@ export default function Sheet({ title, onClose, children, tall = false }) {
     } else {
       el.animate([{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }], { duration: 260, easing: SPRING })
     }
+  }, [])
+
+  // Tangentbordet på iPhone lägger sig ovanpå sidan utan att krympa den, så en ruta längst ner hamnar bakom det.
+  // Bakgrunden följer därför den synliga delen av skärmen (visualViewport): rutan lägger sig direkt ovanför
+  // tangentbordet, och fältet man skriver i rullas fram inne i rutan.
+  useEffect(() => {
+    const vv = window.visualViewport, bg = bgRef.current
+    if (!vv || !bg) return
+    let raf = 0
+    const fit = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const kb = window.innerHeight - vv.height - vv.offsetTop
+        if (kb < 80 && vv.offsetTop < 1) { bg.classList.remove('kb'); bg.style.top = bg.style.height = ''; return }
+        bg.classList.add('kb')
+        bg.style.top = `${Math.round(vv.offsetTop)}px`
+        bg.style.height = `${Math.round(vv.height)}px`
+        const f = document.activeElement
+        if (f && sheetRef.current?.contains(f) && f.scrollIntoView) setTimeout(() => f.scrollIntoView({ block: 'nearest' }), 30)
+      })
+    }
+    fit()
+    vv.addEventListener('resize', fit)
+    vv.addEventListener('scroll', fit)
+    return () => { cancelAnimationFrame(raf); vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit) }
   }, [])
 
   // Dra ner i greppet för att stänga. Uppåt gummibandar den lite och fjädrar tillbaka.
