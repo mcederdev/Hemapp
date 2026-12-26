@@ -164,9 +164,13 @@ export const obPay = (sp, r = OB_RATES) => (sp.enkel * r.enkel + sp.kval * r.kva
 
 // Sammanställning per månad ('YYYY-MM'): OB från schemalagda jobbpass och övertid.
 // Minuter som också ligger som övertid ger ingen OB (t.ex. ett extrapass som finns i schemat).
+// Övertid under 6 minuter (1–5 min) kan döljas i Övertid. Den sparas och räknas ändå, och syns för sig.
+export const SHORT_OT_MIN = 6
+export const otMinutes = (o) => Math.round((new Date(o.ends_at ?? o.end) - new Date(o.starts_at ?? o.start)) / 60000)
+export const isShortOt = (o) => { const n = otMinutes(o); return n > 0 && n < SHORT_OT_MIN }
 export function monthlyTotals(shifts, overtime, s, minMinutes = 15, tours = {}) {
   const out = {}
-  const m = (key) => (out[key] ||= { enkel: 0, kval: 0, storhelg: 0, ob: 0, shifts: 0, otDay: 0, otOther: 0, ot: 0, otCount: 0 })
+  const m = (key) => (out[key] ||= { enkel: 0, kval: 0, storhelg: 0, ob: 0, shifts: 0, otDay: 0, otOther: 0, ot: 0, otCount: 0, otShort: 0, otShortMin: 0, otShortDay: 0, otShortOther: 0, otShortCount: 0 })
   const skip = overtime.map((o) => [new Date(o.starts_at), new Date(o.ends_at)])
   for (const sh of shifts) {
     if (!sh.end || sh.end <= sh.start) continue
@@ -182,6 +186,8 @@ export function monthlyTotals(shifts, overtime, s, minMinutes = 15, tours = {}) 
     if (sp.short) continue
     const x = m(ymd(st).slice(0, 7))
     x.otDay += sp.day; x.otOther += sp.other; x.ot += overtimePay(sp, s); x.otCount++
+    // Korta övertider (1–5 min) räknas med men hålls isär, så att de kan döljas och visas för sig
+    if (isShortOt(o)) { x.otShort += overtimePay(sp, s); x.otShortMin += sp.day + sp.other; x.otShortDay += sp.day; x.otShortOther += sp.other; x.otShortCount++ }
   }
   return out
 }

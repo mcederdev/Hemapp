@@ -13,7 +13,7 @@ const monthLabel = (m) => { const s = monthName(m + '-01'); return s[0].toUpperC
 
 // Ekonomi → Övertid: turregistret och övertid av försenade tåg.
 // tours och suggestions räknas i Overtime.jsx (de behövs också för OB per månad).
-export default function TrainOvertime({ me, householdId, regRows, reloadRegs, tours, suggestions, ot, s, minMinutes, reloadTrains }) {
+export default function TrainOvertime({ me, householdId, regRows, reloadRegs, tours, suggestions, hiddenShort = 0, ot, s, minMinutes, reloadTrains }) {
   const [busy, setBusy] = useState(null)
   const [msg, setMsg] = useState(null)
   const [showTours, setShowTours] = useState(false)
@@ -90,6 +90,7 @@ export default function TrainOvertime({ me, householdId, regRows, reloadRegs, to
         })}
       </ul>}
       {months.length > 0 && !counted.length && <span className="muted small">Inga förseningar som ger övertid just nu.</span>}
+      {hiddenShort > 0 && <span className="muted small">{hiddenShort} förslag på 1–5 min är dolda. Förseningarna sparas ändå för statistik.</span>}
       {short > 0 && <span className="muted small">{short} {short === 1 ? 'försening' : 'förseningar'} under {minMinutes} minuter räknas inte.</span>}
 
       {months.length > 0 && <>
