@@ -14,7 +14,7 @@ export default function Stats({ householdId, members, people, household }) {
   const vab = useTable('vab_days', householdId, 'day')
   return (
     <section>
-      <h2>Statistik</h2>
+      <h2 className="page-title">Statistik</h2>
       <div className="seg mb">
         {shows('stats.chores') && <button className={view === 'chores' ? 'active' : ''} onClick={() => setView('chores')}>Sysslor</button>}
         {shows('stats.sick') && <button className={view === 'sick' ? 'active' : ''} onClick={() => setView('sick')}>Sjuk & VAB</button>}

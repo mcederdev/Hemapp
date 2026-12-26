@@ -4,7 +4,7 @@ Alla önskemål som Magnus har bett om, och hur långt de har kommit. Listan upp
 
 Samma lista finns överst i dokumentet [Hemappen – önskemål och förbättringsidéer](https://claude.ai/artifact/HD2vtyY5PeqVHSoAAcPiC9), som också har förbättringsidéerna 1–71 och genomgångarna 22 och 25 december med förslag 72–139. Båda uppdateras samtidigt.
 
-Senast uppdaterad: 2026-12-25 (punkterna 107–139 och de valda av 84–106 är byggda, väntar på test och merge).
+Senast uppdaterad: 2026-12-25 (107–139 och de valda av 84–106 är mergade. Förenklingarna 140–143 väntar på test och merge).
 
 **Status:** ✅ klart · 🟡 delvis eller väntar på någon · ⏳ pågår · ⬜ inte byggt (väntar på besked) · ⏸️ pausat
 
@@ -21,9 +21,10 @@ Senast uppdaterad: 2026-12-25 (punkterna 107–139 och de valda av 84–106 är 
 | 🟡 | Egen medicin per hem | Byggt. Andra hemmet behöver trycka "Lägg till hos oss" |
 | ⬜ | Förbättringsförslag 42–71 i dokumentet | 49, 50, 63, 67 och småfel 60, 64 är klara. 58 bortvald. Resten väntar på att Magnus väljer |
 | ✅ | Rätta felen 72–83: ändra händelser, nattpass, sommartid i notiserna, gästkoden, Vite, nekade ändringar, swish efter ny räkning, ändra räkningar, passerade hämtningar, glömt lösenord, export, bredd | Byggt 2026-12-23. Databasändring 046 och notisfunktionen är på plats (2026-12-25). Mergat 2026-12-25 i PR 22 |
-| 🟡 | Alla 33 punkter från genomgången 25 december (107–139): nya OB-belopp från maj 2026, bilens fördelning och Swish per månad, import med förhandsvisning och schemakoll, "Den och framtida" i kalendern, skafferikoll, lönebeskedskoll, VAB-mätare, abonnemang i räkningarna, notiser som inte tappas m.m. | Byggt 2026-12-25. Väntar på databasändring 048, ny notisfunktion och att Magnus testar och mergar |
+| ✅ | Alla 33 punkter från genomgången 25 december (107–139): nya OB-belopp från maj 2026, bilens fördelning och Swish per månad, import med förhandsvisning och schemakoll, "Den och framtida" i kalendern, skafferikoll, lönebeskedskoll, VAB-mätare, abonnemang i räkningarna, notiser som inte tappas m.m. | Byggt 2026-12-25. Mergat 2026-12-25 i PR 31 |
+| 🟡 | Förenkla appen utan att tappa funktioner (140–143): 18 sidor blir 9 (Barnet och Pengar & bil samlar sidor som flikar, Lämna och hämta och Påminnelser blir flikar i Kalendern, Statistik i Familj), inställningarna blir korta rader som fälls ut, Handla får två flikar (Lista och Hemma), Idag döljer tomma rutor | Byggt 2026-12-25. Ingen databasändring. Väntar på att Magnus testar och mergar |
 | ⬜ | Glömt lösenord: egen avsändare för mejlen | Knappen finns, men Supabase inbyggda mejl går bara till projektets egna adresser. Hör ihop med Brevo nedan |
-| 🟡 | Valda förslag från 84–106 (alla utom 90, 91 och 103) plus infobank om barnet och Ångra i stället för "Är du säker?": nu och härnäst på Idag, skrivrutan framme på Handla, söndagsgenomgång, fast vecka för lämna och hämta, börja om med gamla sysslor, notiser per person, sammanfattning före bytet, händelser över flera dagar, sök i allt, automatiska tester, säkerhetskopia varje vecka, "Ny version finns". PR 9 (köksskärmens layout) och PR 14 (varning för gammal delningskod) ingår | Byggt 2026-12-25. Väntar på databasändring 045 och 049, ny notisfunktion och att Magnus testar och mergar |
+| ✅ | Valda förslag från 84–106 (alla utom 90, 91 och 103) plus infobank om barnet och Ångra i stället för "Är du säker?": nu och härnäst på Idag, skrivrutan framme på Handla, söndagsgenomgång, fast vecka för lämna och hämta, börja om med gamla sysslor, notiser per person, sammanfattning före bytet, händelser över flera dagar, sök i allt, automatiska tester, säkerhetskopia varje vecka, "Ny version finns". PR 9 (köksskärmens layout) och PR 14 (varning för gammal delningskod) ingår | Byggt 2026-12-25. Databasändring 045 och 049 och nya notisfunktionen är på plats. Mergat 2026-12-25 i PR 31 |
 | ⬜ | Knapp "Visa på TV" med AirPlay-steg | Erbjuden. Riktig AirPlay-knapp går inte från en webbapp |
 | ⬜ | Lämna/hämta i morgonnotisen ("Du hämtar Juhani 14:00") | Erbjuden, inget svar |
 | ⬜ | Export av databasen till Home-app-mappen (backup) | Erbjuden. Supabase gratisplan har inga backuper |

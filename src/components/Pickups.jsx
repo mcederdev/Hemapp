@@ -123,7 +123,7 @@ export function PickupsPage(props) {
   const shown = days.filter((x) => x.rows.length || x.warnings.some((w) => w.at > now))
   return (
     <section>
-      <h2>Lämna och hämta</h2>
+      <h2 className="page-title">Lämna och hämta</h2>
       <Hint id="pickups">Tiderna kommer från barnets skola i kalendern. Är bara en av er ledig enligt kalendern väljs den. Annars väljer ni själva.</Hint>
       {has049(props.household) && kids.length > 0 && parents.length > 0 && <button className="wide pk-fixed" onClick={() => setFixing(true)}>🔁 Fast vecka{Object.values(props.household.pickup_pattern || {}).some((k) => Object.values(k).some((d) => Object.keys(d).length)) ? '' : ': vem brukar lämna och hämta?'}</button>}
       {fixing && <PatternSheet kids={kids} parents={parents} household={props.household} households={props.households} onClose={() => setFixing(false)} />}

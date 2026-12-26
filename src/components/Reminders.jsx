@@ -12,7 +12,7 @@ export default function Reminders({ householdId }) {
   const view = pickSub('reminders', rawView, [])
   return (
     <section>
-      <h2>Påminnelser</h2>
+      <h2 className="page-title">Påminnelser</h2>
       <div className="seg mb">
         {shows('reminders.reminders') && <button className={view === 'reminders' ? 'active' : ''} onClick={() => setView('reminders')}>Årliga saker</button>}
         {shows('reminders.birthdays') && <button className={view === 'birthdays' ? 'active' : ''} onClick={() => setView('birthdays')}>Födelsedagar</button>}

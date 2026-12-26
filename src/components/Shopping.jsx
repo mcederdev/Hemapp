@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTable } from '../useTable'
 import { guessSection, SECTIONS, DEFAULT_STAPLES } from '../lib/sections'
 import { parseDay } from '../lib/dates'
-import Sheet, { Fab, FabMenu } from './Sheet'
+import Sheet, { FabMenu } from './Sheet'
 import SwipeRow, { Check } from './Swipe'
 import { MemberTag } from './MemberPicker'
 import ShopMode from './ShopMode'
@@ -13,7 +13,7 @@ import Icon from './Icon'
 import Hint from './Hint'
 import { checkOff, undoCheck } from '../lib/refill'
 import { offerUndo } from '../lib/undo'
-import { pickSub, shows } from '../lib/menu'
+import { shows } from '../lib/menu'
 import { splitTyped, addToItem } from '../lib/qty'
 import { findActive, sectionFor, bySection } from '../lib/shopping'
 
@@ -24,8 +24,12 @@ export default function Shopping({ householdId, me, members }) {
   const pantry = useTable('pantry_items', householdId, 'best_before')
   const [listId, setListId] = useState(null)
   const [text, setText] = useState('')
-  const [rawView, setView] = useState(() => { try { const v = sessionStorage.getItem('shopView'); sessionStorage.removeItem('shopView'); return v || 'list' } catch { return 'list' } })
-  const view = pickSub('shopping', rawView, ['list'], 'list') // list | home | lists
+  // Två flikar: Lista och Hemma (Slut hemma + skafferiet). Gamla länkar till 'pantry' hamnar på Hemma.
+  const [rawView, setView] = useState(() => { try { const v = sessionStorage.getItem('shopView'); sessionStorage.removeItem('shopView'); return v === 'pantry' ? 'home' : v || 'list' } catch { return 'list' } })
+  const homeOn = shows('shopping.home'), pantryOn = shows('shopping.pantry')
+  const view = rawView === 'home' && (homeOn || pantryOn) ? 'home' : 'list'
+  const [managing, setManaging] = useState(false)
+  const pantryActions = useRef(null)
   const [groupBySection, setGroupBySection] = useState(true)
   const [shopping, setShopping] = useState(false)
   const [editItem, setEditItem] = useState(null) // { id, name, qty }
@@ -89,16 +93,16 @@ export default function Shopping({ householdId, me, members }) {
     <section>
       <div className="row between">
         <h2>Handla</h2>
-        <select value={list?.id || ''} onChange={(e) => { setListId(e.target.value); setView('list') }} style={{ maxWidth: 190 }}>
+        {/* Listväljaren gör det fliken Listor gjorde förut: byta lista, och längst ner skapa och arkivera */}
+        <select value={list?.id || ''} onChange={(e) => { if (e.target.value === '__manage') return setManaging(true); setListId(e.target.value); setView('list') }} style={{ maxWidth: 190 }} aria-label="Inköpslista">
           {activeLists.map((l) => <option key={l.id} value={l.id}>{l.name}{l.for_date ? ` (${short(l.for_date)})` : ''}</option>)}
+          <option value="__manage">Ny lista / hantera…</option>
         </select>
       </div>
 
       <div className="seg">
         <button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')}>Lista</button>
-        {shows('shopping.home') && <button className={view === 'home' ? 'active' : ''} onClick={() => setView('home')}>Slut hemma</button>}
-        {shows('shopping.pantry') && <button className={view === 'pantry' ? 'active' : ''} onClick={() => setView('pantry')}>Skafferi</button>}
-        {shows('shopping.lists') && <button className={view === 'lists' ? 'active' : ''} onClick={() => setView('lists')}>Listor</button>}
+        {(homeOn || pantryOn) && <button className={view === 'home' ? 'active' : ''} onClick={() => setView('home')}>Hemma</button>}
       </div>
 
       {view === 'list' && list && (
@@ -170,9 +174,28 @@ export default function Shopping({ householdId, me, members }) {
         </>
       )}
 
-      {view === 'home' && <OutAtHome householdId={householdId} catalog={catalog} items={items} pantry={pantry} add={(n) => add(n, refillList || defaultList)} defaultList={refillList || defaultList} />}
-      {view === 'pantry' && <Pantry householdId={householdId} onOut={(n) => add(n, refillList || defaultList)} />}
-      {view === 'lists' && <Lists lists={lists} items={items} onOpen={(id) => { setListId(id); setView('list') }} />}
+      {/* Hemma: det som brukar ta slut överst, sedan vad som finns i skafferi, kyl och frys. Ett gemensamt plus. */}
+      {view === 'home' && homeOn && (
+        <div className="home-part">
+          {pantryOn && <h3 className="mt">Slut hemma</h3>}
+          <OutAtHome householdId={householdId} catalog={catalog} items={items} pantry={pantry} add={(n) => add(n, refillList || defaultList)} defaultList={refillList || defaultList}
+            extraFab={pantryOn ? [
+              { icon: '🧊', label: 'Skanna in vara som finns hemma', onClick: () => pantryActions.current?.scan() },
+              { icon: '🥫', label: 'Skriv in vara som finns hemma', onClick: () => pantryActions.current?.write() }
+            ] : []} />
+        </div>
+      )}
+      {view === 'home' && pantryOn && (
+        <div className="home-part">
+          {homeOn && <h3>Skafferi, kyl och frys</h3>}
+          <Pantry householdId={householdId} onOut={(n) => add(n, refillList || defaultList)} actions={pantryActions} noFab={homeOn} />
+        </div>
+      )}
+      {managing && (
+        <Sheet title="Inköpslistor" onClose={() => setManaging(false)}>
+          <Lists lists={lists} items={items} onOpen={(id) => { setListId(id); setView('list'); setManaging(false) }} />
+        </Sheet>
+      )}
     </section>
   )
 }
@@ -195,7 +218,7 @@ function AddBar({ listName, text, setText, onSubmit, matches, suggestions, onPic
 }
 
 // "Slut hemma": tryck på det som tar slut så hamnar det på veckohandlingen, tryck igen för att ångra
-function OutAtHome({ householdId, catalog, items, pantry, add, defaultList }) {
+function OutAtHome({ householdId, catalog, items, pantry, add, defaultList, extraFab = [] }) {
   const [edit, setEdit] = useState(false)
   const [scan, setScan] = useState(false)
   const [note, setNote] = useState('')
@@ -288,7 +311,8 @@ function OutAtHome({ householdId, catalog, items, pantry, add, defaultList }) {
       {usingDefaults && <p className="muted small">Det här är förslag. <button className="link" onClick={adoptDefaults}>Använd dem som våra</button> eller lägg till egna med plusset.</p>}
       <FabMenu label="Lägg till" options={[
         { icon: '📷', label: 'Skanna det som är slut', onClick: () => { setNote(''); setScan(true) } },
-        { icon: '✏️', label: 'Skriv in ny vara', onClick: () => setSheet({ name: '', section: '' }) }
+        { icon: '✏️', label: extraFab.length ? 'Ny vara som brukar ta slut' : 'Skriv in ny vara', onClick: () => setSheet({ name: '', section: '' }) },
+        ...extraFab
       ]} />
       {sheet && (
         <Sheet title={sheet.id ? 'Ändra vara' : 'Ny vara som brukar ta slut'} onClose={() => setSheet(null)}>
@@ -327,17 +351,14 @@ function Lists({ lists, items, onOpen }) {
   }
 
   return (
-    <div className="mt">
-      <Fab onClick={() => setAdding(true)} label="Ny lista" />
-      {adding && (
-        <Sheet title="Ny inköpslista" onClose={() => setAdding(false)}>
-          <form className="stack" onSubmit={create}>
-            <input placeholder="T.ex. Kalas lördag, Jul, Stugan" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-            <label className="field"><span className="muted small">Datum (valfritt)</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-            <button className="primary">Skapa lista</button>
-          </form>
-        </Sheet>
-      )}
+    <div>
+      {adding ? (
+        <form className="stack mb" onSubmit={create}>
+          <input placeholder="T.ex. Kalas lördag, Jul, Stugan" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <label className="field"><span className="muted small">Datum (valfritt)</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <button className="primary">Skapa lista</button>
+        </form>
+      ) : <button className="primary wide mb" onClick={() => setAdding(true)}>+ Ny lista</button>}
       <ul className="list">
         {visible.map((l) => (
           <li key={l.id} className={l.archived ? 'is-done' : ''}>

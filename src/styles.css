@@ -947,3 +947,42 @@ body.fab-hidden .fab:not(.open) { transform: translateY(calc(100% + 90px)); opac
 .rv-sum { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .info-value { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pk-fixed { white-space: normal; margin: 4px 0 12px; }
+
+/* Samlingssidor (Barnet, Pengar & bil, Kalender, Familj): flikarna ser ut som sidans rubrik */
+.hub-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -4px 10px; padding: 2px 4px 0; overscroll-behavior-x: contain; }
+.hub-tabs::-webkit-scrollbar { display: none; }
+.hub-tabs button { flex: none; border: none; background: transparent; padding: 8px 10px; min-height: 44px; font-size: 1.05rem; font-weight: 600; color: var(--muted); border-radius: 10px; white-space: nowrap; }
+.hub-tabs button.active { color: var(--text); font-size: 1.35rem; font-weight: 750; }
+.hub-tabs button.active::after { content: ''; display: block; height: 3px; border-radius: 2px; margin-top: 2px; background: var(--accent); }
+/* Delens egen rubrik behövs inte när fliken redan säger vad det är */
+.hub-body.in-hub h2.page-title { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .hub-body.in-hub.from-right { animation: hubFromRight .2s cubic-bezier(.2, .8, .2, 1); }
+  .hub-body.in-hub.from-left { animation: hubFromLeft .2s cubic-bezier(.2, .8, .2, 1); }
+}
+@keyframes hubFromRight { from { clip-path: inset(0 0 0 30%); opacity: .4; transform: translateX(10px); } to { clip-path: inset(0); opacity: 1; transform: none; } }
+@keyframes hubFromLeft { from { clip-path: inset(0 30% 0 0); opacity: .4; transform: translateX(-10px); } to { clip-path: inset(0); opacity: 1; transform: none; } }
+
+/* Mer-sidan: få, stora rader */
+.more-list li { min-height: 56px; }
+
+/* Inställningar som korta rader som växer ut på plats */
+.expand-head { gap: 8px; min-height: 52px; }
+.expand-head .grow { min-width: 0; gap: 8px; }
+.expand-sum { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.expand-caret { transform: rotate(90deg); transition: transform .15s; flex: none; }
+.expand-caret.open { transform: rotate(-90deg); }
+.expand-body { padding: 0 14px 14px; }
+.expand-body > .card { border: none; padding: 0; margin: 0; background: transparent; box-shadow: none; }
+.expand-body > .card > h3:first-child { display: none; }
+.expand-body > .card + .card { margin-top: 14px; }
+.settings-group { margin: 18px 0 6px; }
+@media (prefers-reduced-motion: reduce) { .expand-caret { transition: none; } }
+
+/* Handla → Hemma: Slut hemma och skafferiet på samma flik */
+.home-part + .home-part { margin-top: 22px; }
+/* Idag: en rad om det som är tomt i stället för tomma rutor */
+.quiet-line { text-align: center; margin: 4px 0 10px; }
+.menu-subs-2 { padding-left: 26px; }
+.expand-head strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.expand-sum { flex-shrink: 1; margin-left: 8px; }

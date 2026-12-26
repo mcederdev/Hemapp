@@ -29,7 +29,7 @@ const SOURCE = {
 
 // Skafferi, kyl och frys: vad som finns hemma och när det går ut. "Slut" lägger varan på Komplettera.
 // Varor kan skannas in med streckkoden. Koderna sparas i barcodes så att de känns igen nästa gång.
-export default function Pantry({ householdId, onOut }) {
+export default function Pantry({ householdId, onOut, actions, noFab = false }) {
   const pantry = useTable('pantry_items', householdId, 'best_before')
   const { lookup, remember } = useBarcodes(householdId)
   const [edit, setEdit] = useState(null)
@@ -38,6 +38,10 @@ export default function Pantry({ householdId, onOut }) {
   const [looking, setLooking] = useState(false)
   const [note, setNote] = useState('')
   const [info, setInfo] = useState(false)
+  const startScan = () => { setNote(''); setScan(true) }
+  const startWrite = () => setEdit({ ...blank(), place: place === 'alla' ? 'kyl' : place })
+  // På Handla → Hemma delar skafferiet plusknapp med Slut hemma, som når de här via actions
+  if (actions) actions.current = { scan: startScan, write: startWrite }
   const t = today()
   const [checked, setChecked] = useState(readChecked)
   const [checking, setChecking] = useState(false)
@@ -104,10 +108,10 @@ export default function Pantry({ householdId, onOut }) {
           )
         })}
       </ul>
-      <FabMenu label="Lägg till" options={[
-        { icon: '📷', label: 'Skanna streckkod', onClick: () => { setNote(''); setScan(true) } },
-        { icon: '✏️', label: 'Skriv själv', onClick: () => setEdit({ ...blank(), place: place === 'alla' ? 'kyl' : place }) }
-      ]} />
+      {!noFab && <FabMenu label="Lägg till" options={[
+        { icon: '📷', label: 'Skanna streckkod', onClick: startScan },
+        { icon: '✏️', label: 'Skriv själv', onClick: startWrite }
+      ]} />}
       {scan && <Scanner title="Skanna in vara" onCode={scanned} onClose={() => setScan(false)} />}
       {info && (
         <Sheet title="Skafferivaror" onClose={() => setInfo(false)}>
