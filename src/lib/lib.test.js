@@ -645,3 +645,25 @@ test('överliggning: obetald vila och kvartstid ger ingen OB', () => {
   assert.equal(t2['2026-11'].missing, undefined)
   assert.deepEqual([...t2['2026-12'].missing], ['M1L494'])
 })
+
+import { isPrelimDisp } from './ics.js'
+import { isLayover as isLay } from './overtime.js'
+test('disp utan tider får preliminärt 08–17, disp med tider och turer rörs inte', () => {
+  const ev = (uid, title, a, b) => ['BEGIN:VEVENT', `UID:${uid}@sj`, `SUMMARY:${title}`, a, b, 'END:VEVENT']
+  const ics = ['BEGIN:VCALENDAR',
+    ...ev(1, 'Disp', 'DTSTART:20270124T000000', 'DTEND:20270125T000000'),
+    ...ev(2, 'DISP', 'DTSTART;VALUE=DATE:20270126', 'DTEND;VALUE=DATE:20270127'),
+    ...ev(3, 'Disp', 'DTSTART:20270128T061500', 'DTEND:20270128T143000'),
+    ...ev(4, 'M1L548', 'DTSTART:20270129T000000', 'DTEND:20270130T000000'),
+    'END:VCALENDAR'].join('\r\n')
+  const [a, b, c, d] = parseIcs(ics)
+  for (const x of [a, b]) {
+    assert.equal(x.allDay, false)
+    assert.equal(x.start.getHours(), 8); assert.equal(x.end.getHours(), 17); assert.equal(x.end.getDate(), x.start.getDate())
+    assert.ok(!isLay(x.start, x.end))
+    assert.ok(isPrelimDisp({ ...x, all_day: x.allDay }))
+  }
+  assert.equal(c.start.getHours(), 6); assert.equal(c.end.getMinutes(), 30)
+  assert.ok(!isPrelimDisp({ ...c, all_day: false }))
+  assert.equal(d.start.getHours(), 0); assert.equal(d.end.getDate(), 30)
+})
