@@ -48,7 +48,9 @@ export default function Sheet({ title, onClose, children, tall = false }) {
     const o = tapOrigin()
     const r = el.getBoundingClientRect()
     const s = o?.getBoundingClientRect()
-    if (s && s.height > 0 && s.height < r.height && s.top < r.bottom) {
+    // Bara rader och breda knappar växer fram på plats. Från en liten knapp (som plusknappen) blev rutan
+    // halvt avklippt från vänster medan tangentbordet åkte upp, så då glider den upp i stället.
+    if (s && s.height > 0 && s.height < r.height && s.top < r.bottom && s.width >= r.width * 0.5) {
       const L = Math.max(0, s.left - r.left), R = Math.max(0, r.right - s.right), B = Math.max(0, r.height - s.height)
       el.animate([
         { transform: `translateY(${s.top - r.top}px)`, clipPath: `inset(0px ${R}px ${B}px ${L}px round 12px)` },
