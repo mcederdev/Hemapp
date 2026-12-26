@@ -4,7 +4,7 @@ import { useTable } from '../useTable'
 import { today, prettyDay, monthName } from '../lib/dates'
 import { expandEvents } from '../lib/events'
 import { guessCategory } from '../lib/categories'
-import { splitOvertime, overtimePay, rates, fmtH, reportDay, shiftOb, isLayover, tourKey, obPay, monthlyTotals, obRates, obRateKnown } from '../lib/overtime'
+import { splitOvertime, overtimePay, rates, fmtH, reportDay, shiftOb, isLayover, tourKey, obPay, monthlyTotals, obRates, obRateKnown, isShortOt } from '../lib/overtime'
 import { alertError } from '../lib/errors'
 import { confirmSaved } from '../lib/motion'
 import Sheet from './Sheet'
@@ -16,6 +16,9 @@ const krx = (n) => n.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximum
 const hm = (iso) => new Date(iso).toTimeString().slice(0, 5)
 const localDay = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const minOf = (s) => (s?.min_minutes ?? 15)
+// Reglaget "Dölj 1–5 min" sparas per enhet. Det ändrar bara vad som visas, inget tas bort.
+const HIDE_KEY = 'hemapp_hide_short_ot'
+const readHide = () => { try { return localStorage.getItem(HIDE_KEY) === '1' } catch { return false } }
 const split = (r, s) => splitOvertime(new Date(r.starts_at), new Date(r.ends_at), { freeDay: r.free_day, minMinutes: minOf(s) })
 // Från- och tilltid samma dag, tilltid före fråntid = över midnatt
 export function toRange(day, from, to) {
@@ -43,6 +46,9 @@ export default function Overtime({ householdId, me, household }) {
   const [editSalary, setEditSalary] = useState(false)
   const [form, setForm] = useState(null)
   const [showOld, setShowOld] = useState(false)
+  const [hideShort, setHideShort] = useState(readHide)
+  const toggleShort = (v) => { setHideShort(v); try { localStorage.setItem(HIDE_KEY, v ? '1' : '0') } catch { /* privat läge */ } }
+  const vis = (list) => (hideShort ? list.filter((r) => !isShortOt(r)) : list)
   const t = today()
   const mine = ot.rows.filter((r) => r.member_id === me.id)
   const byStart = (a, b) => new Date(a.starts_at) - new Date(b.starts_at)
@@ -50,7 +56,9 @@ export default function Overtime({ householdId, me, household }) {
   const { open, ahead } = splitReport(mine)
   const done = mine.filter((r) => r.reported_at).sort((a, b) => byStart(b, a))
   const sum = (list) => list.reduce((a, r) => { const x = split(r, s); return { day: a.day + x.day, other: a.other + x.other, pay: a.pay + overtimePay(x, s) } }, { day: 0, other: 0, pay: 0 })
-  const tot = sum(open)
+  const shortOpen = open.filter(isShortOt)
+  const tot = sum(vis(open))
+  const totShort = sum(shortOpen)
   const r = rates(s)
   const report = async () => {
     if (!confirm('Har du lagt in övertiden i arbetsgivarens system?')) return
@@ -86,7 +94,8 @@ export default function Overtime({ householdId, me, household }) {
   const regs = useMemo(() => regsByMonth(regRows), [regT.rows, me.id])
   const tourList = useMemo(() => shiftTours(shifts, regs, trainT.rows.filter((r) => r.member_id === me.id)), [shifts, regs, trainT.rows, me.id])
   const dismissed = regRows.flatMap((r) => r.dismissed || [])
-  const suggestions = useMemo(() => trainSuggestions(tourList, mine, dismissed), [tourList, ot.rows, dismissed.join()])
+  const allSuggestions = useMemo(() => trainSuggestions(tourList, mine, dismissed), [tourList, ot.rows, dismissed.join()])
+  const suggestions = vis(allSuggestions)
   // Överliggningstider: det du fyllt i själv går före det som står i turregistret
   const manualTours = s?.tours || {}
   const tours = useMemo(() => ({ ...autoLayovers(tourList, tourKey), ...manualTours }), [tourList, s])
@@ -118,8 +127,8 @@ export default function Overtime({ householdId, me, household }) {
       {nowMonth && (
         <div className="stat-tiles mb">
           <div className="stat-tile"><strong>{nowMonth.missing ? '≈ ' : ''}{kr(nowMonth.ob)}</strong><span>OB i {monthOnly(nowKey)}</span></div>
-          <div className="stat-tile"><strong>{kr(nowMonth.ot)}</strong><span>övertid i {monthOnly(nowKey)}</span></div>
-          <div className="stat-tile"><strong>{nowMonth.missing ? '≈ ' : ''}{kr(nowMonth.ob + nowMonth.ot)}</strong><span>totalt, med planerade pass</span></div>
+          <div className="stat-tile"><strong>{kr(nowMonth.ot - (hideShort ? nowMonth.otShort : 0))}</strong><span>övertid i {monthOnly(nowKey)}</span></div>
+          <div className="stat-tile"><strong>{nowMonth.missing ? '≈ ' : ''}{kr(nowMonth.ob + nowMonth.ot - (hideShort ? nowMonth.otShort : 0))}</strong><span>totalt, med planerade pass</span></div>
         </div>
       )}
       {missing.length > 0 && (
@@ -131,19 +140,21 @@ export default function Overtime({ householdId, me, household }) {
         <span className="muted small">Att rapportera{open.length ? ` · ${open.length} pass` : ''}</span>
         <strong className="big-num">{kr(tot.pay)}</strong>
         <span className="small">{fmtH(tot.day + tot.other)}{tot.day ? ` · vardag 06–20 ${fmtH(tot.day)}` : ''}{tot.other ? ` · annan tid ${fmtH(tot.other)}` : ''}</span>
+        {shortOpen.length > 0 && <span className="muted small">{hideShort ? `Med 1–5 min: ${kr(tot.pay + totShort.pay)} · ${shortOpen.length} dolda` : `Varav 1–5 min: ${kr(totShort.pay)} · ${shortOpen.length} st`}</span>}
         <span className="muted small">Lägg in den i arbetsgivarens system senast {prettyDay(rd).replace(/\.$/, '')}. Du får en påminnelse den dagen.</span>
         {open.length > 0 && <button className="primary" onClick={report}>✓ Inlagt i arbetsgivarens system</button>}
       </div>
       <ul className="list">
-        {open.map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}
+        {vis(open).map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}
       </ul>
-      {ahead.length > 0 && <>
+      {vis(ahead).length > 0 && <>
         <h4 className="day">Planerad övertid, rapporteras när den är gjord</h4>
-        <ul className="list">{ahead.map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}</ul>
+        <ul className="list">{vis(ahead).map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}</ul>
       </>}
       {open.length + ahead.length === 0 && <p className="muted">Ingen övertid att rapportera. Tryck på ett jobbpass i kalendern och fyll i när du faktiskt slutade, eller lägg till här nedan.</p>}
+      <label className="row small ot-hide-short"><input type="checkbox" checked={hideShort} onChange={(e) => toggleShort(e.target.checked)} /> Dölj övertid under 6 min (1–5 min). Den sparas och räknas ändå.</label>
       <button className="wide" onClick={() => setForm({ day: t, from: '', to: '', free: false, note: '' })}>➕ Lägg till / räkna ut övertid</button>
-      <TrainOvertime me={me} householdId={householdId} regRows={regRows} reloadRegs={regT.reload} tours={tourList} suggestions={suggestions} ot={ot} s={s} minMinutes={minOf(s)} reloadTrains={trainT.reload} />
+      <TrainOvertime me={me} householdId={householdId} regRows={regRows} reloadRegs={regT.reload} tours={tourList} suggestions={suggestions} hiddenShort={allSuggestions.length - suggestions.length} ot={ot} s={s} minMinutes={minOf(s)} reloadTrains={trainT.reload} />
 
       <div className="card small mt">
         <div className="row between"><span>Vardag 06–20</span><strong>{krx(r.day)}/h</strong></div>
@@ -155,7 +166,7 @@ export default function Overtime({ householdId, me, household }) {
       {missing.length > 0 && <p className="muted small">≈ betyder att en överliggning saknar tider. Tills dess räknas vilan som 22–06.</p>}
       {monthKeys.length === 0 && <p className="muted small">Inga jobbpass i kalendern än. Pass som har kategorin Jobb räknas in automatiskt.</p>}
       <ul className="list ob-months">
-        {monthKeys.map((k) => <MonthRow key={k} k={k} x={months[k]} now={nowKey} paid={s.paid?.[k]} onPaid={'paid' in s ? (v) => save({ paid: { ...(s.paid || {}), [k]: v } }) : null} defaultOpen={k <= t.slice(0, 7) && monthKeys.filter((m) => m <= t.slice(0, 7))[0] === k} />)}
+        {monthKeys.map((k) => <MonthRow key={k} k={k} x={months[k]} hideShort={hideShort} now={nowKey} paid={s.paid?.[k]} onPaid={'paid' in s ? (v) => save({ paid: { ...(s.paid || {}), [k]: v } }) : null} defaultOpen={k <= t.slice(0, 7) && monthKeys.filter((m) => m <= t.slice(0, 7))[0] === k} />)}
       </ul>
       <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger varken obetald vila eller kvartstid OB. Per timme från {obRates(t).from}: enkel {krx(obRates(t).enkel)}, kvalificerad {krx(obRates(t).kval)}, storhelg {krx(obRates(t).storhelg)}. Äldre månader räknas med beloppen som gällde då.</p>
       {Object.keys(manualTours).length > 0 && <details className="small mt"><summary>Egna överliggningstider ({Object.keys(manualTours).length})</summary>
@@ -226,8 +237,10 @@ function TourForm({ f, setF, onSave, onRemove }) {
 }
 
 // En månad: OB per sort och övertid. Tryck för att fälla ut på plats.
-function MonthRow({ k, x, now, defaultOpen, paid, onPaid }) {
+function MonthRow({ k, x: all, hideShort, now, defaultOpen, paid, onPaid }) {
   const [open, setOpen] = useState(defaultOpen)
+  // Dolda korta övertider dras bara av i det som visas. Raden "varav 1–5 min" visar dem för sig.
+  const x = hideShort && all.otShortCount ? { ...all, ot: all.ot - all.otShort, otCount: all.otCount - all.otShortCount, otDay: all.otDay - all.otShortDay, otOther: all.otOther - all.otShortOther } : all
   const obMin = x.enkel + x.kval + x.storhelg
   const label = monthName(k + '-01')
   const r = obRates(k + '-01')
@@ -240,6 +253,7 @@ function MonthRow({ k, x, now, defaultOpen, paid, onPaid }) {
         {['enkel', 'kval', 'storhelg'].map((t) => <div key={t} className="row between"><span>{OB_LABEL[t]}: {fmtH(x[t])}</span><span>{krx(x[t] / 60 * r[t])}</span></div>)}
         <div className="row between"><strong>OB totalt {obMin ? fmtH(obMin) : ''} · {x.shifts} pass</strong><strong>{krx(x.ob)}</strong></div>
         <div className="row between mt"><span>Övertid {x.otCount ? `${fmtH(x.otDay + x.otOther)} · ${x.otCount} st` : '–'}{x.otOther ? ` (annan tid ${fmtH(x.otOther)})` : ''}</span><span className="nowrap">{krx(x.ot)}</span></div>
+        {all.otShortCount > 0 && <div className="row between muted"><span>{hideShort ? 'Dolda' : 'Varav'} 1–5 min: {fmtH(all.otShortMin)} · {all.otShortCount} st</span><span className="nowrap">{krx(all.otShort)}</span></div>}
         {!obRateKnown(k + '-01') && <p className="muted small">OB-beloppen för den här månaden är inte inlagda, så summan är uppskattad med närmaste kända belopp.</p>}
         {onPaid && k <= now && <PayCheck x={x} label={label} paid={paid} onSave={onPaid} />}
       </div>}
