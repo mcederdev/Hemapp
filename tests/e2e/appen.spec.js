@@ -115,18 +115,21 @@ test('Notiser: eget klockslag och avstängd sort sparas på en själv', async ({
   await expect.poll(() => db.members[0].push_prefs).toEqual({ morning: null })
 })
 
-test('Färre sidor: Mer har fyra rader och Barnet har flikar (140)', async ({ page }) => {
+test('Färre sidor: Mer har fem rader, Barnet och Hälsa har flikar (140)', async ({ page }) => {
   await open(page, 'more')
-  await expect(page.locator('.more-list li')).toHaveCount(4)
+  await expect(page.locator('.more-list li')).toHaveCount(5)
   await page.locator('.more-list li', { hasText: 'Barnet' }).click()
-  await expect(page.locator('.hub-tabs button')).toHaveText(['Stjärnor', 'Om barnet', 'Medicin', 'VAB'])
-  await page.locator('.hub-tabs button', { hasText: 'Medicin' }).click()
-  await expect(page.locator('.hub-tabs button.active')).toHaveText('Medicin')
-  // Tillbaka till Barnet öppnar samma flik igen
+  await expect(page.locator('.hub-tabs button')).toHaveText(['Stjärnor', 'Om barnet'])
+  await page.locator('.tabs button', { hasText: 'Mer' }).click()
+  await page.locator('.more-list li', { hasText: 'Hälsa' }).click()
+  await expect(page.locator('.hub-tabs button')).toHaveText(['Medicin', 'VAB & sjukdagar'])
+  await page.locator('.hub-tabs button', { hasText: 'VAB' }).click()
+  await expect(page.locator('.hub-tabs button.active')).toHaveText('VAB & sjukdagar')
+  // Tillbaka till Hälsa öppnar samma flik igen
   await page.locator('.tabs button', { hasText: 'Idag' }).click()
   await page.locator('.tabs button', { hasText: 'Mer' }).click()
-  await page.locator('.more-list li', { hasText: 'Barnet' }).click()
-  await expect(page.locator('.hub-tabs button.active')).toHaveText('Medicin')
+  await page.locator('.more-list li', { hasText: 'Hälsa' }).click()
+  await expect(page.locator('.hub-tabs button.active')).toHaveText('VAB & sjukdagar')
   // Gamla länkar (t.ex. från en notis) hamnar rätt
   await open(page, 'car')
   await expect(page.locator('.hub-tabs button.active')).toHaveText('Bilen')

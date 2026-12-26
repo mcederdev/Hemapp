@@ -1,4 +1,4 @@
-// Menyn: nio sidor i en ordning. De fem första som visas hamnar i bottenmenyn, resten under Mer.
+// Menyn: tio sidor i en ordning. De fem första som visas hamnar i bottenmenyn, resten under Mer.
 // Sparas per person på ens egen rad (members.menu = { order: [ids], hidden: [ids] }).
 export const PAGES = [
   { id: 'today', label: 'Idag', icon: 'home' },
@@ -7,6 +7,7 @@ export const PAGES = [
   { id: 'calendar', label: 'Kalender', icon: 'calendar' },
   { id: 'meals', label: 'Mat', icon: 'food' },
   { id: 'child', label: 'Barnet', icon: 'star' },
+  { id: 'health', label: 'Hälsa', icon: 'pill' },
   { id: 'money', label: 'Pengar & bil', icon: 'wallet' },
   { id: 'messages', label: 'Meddelanden', icon: 'chat' },
   { id: 'family', label: 'Familj & inställningar', icon: 'users' }
@@ -15,7 +16,9 @@ export const PAGES = [
 // notiser och dolda delar (members.menu.hidden) fungerar som förut. [id, flikens namn, fullt namn]
 export const HUBS = {
   calendar: [['calendar', 'Kalender'], ['pickups', 'Lämna & hämta', 'Lämna och hämta'], ['reminders', 'Årligt', 'Påminnelser & födelsedagar']],
-  child: [['kids', 'Stjärnor', 'Barnens sida'], ['childinfo', 'Om barnet'], ['medicine', 'Medicin'], ['vab', 'VAB', 'VAB & Sjukdagar']],
+  child: [['kids', 'Stjärnor', 'Barnens sida'], ['childinfo', 'Om barnet']],
+  // Medicin och sjukdagar gäller hela familjen, inte bara barnet
+  health: [['medicine', 'Medicin'], ['vab', 'VAB & sjukdagar', 'VAB & Sjukdagar']],
   money: [['finance', 'Ekonomi'], ['car', 'Bilen']],
   family: [['family', 'Familj'], ['stats', 'Statistik']]
 }
