@@ -93,8 +93,28 @@ export function parseIcs(text) {
       case 'RECURRENCE-ID': { const d = parseIcsDate(value, params); if (d) cur.recurrenceId = d.date.toISOString(); break }
     }
   }
-  return resolveOverrides(events)
+  return resolveOverrides(events).map(prelimDisp)
 }
+
+// Disp = en arbetsdag där SJ inte vet tiderna än. Kommer den som heldag eller 00–24 får den
+// preliminärt 08–17, så att den inte ser ut som en överliggning. Riktiga tider från SJ rörs inte,
+// och disp-block inne i en tur (turregistret) har inget med det här att göra.
+export const PRELIM_DISP = { from: 8, to: 17 }
+export const isDispTitle = (t) => /^disp(onibel)?\.?$/i.test(String(t || '').trim())
+export function prelimDisp(e) {
+  if (e.rrule || !isDispTitle(e.title)) return e
+  const day = new Date(e.start); day.setHours(0, 0, 0, 0)
+  const next = new Date(day); next.setDate(next.getDate() + 1)
+  const unknown = e.allDay ? !e.end || +e.end <= +next : +e.start === +day && (!e.end || +e.end === +next)
+  if (!unknown) return e
+  const start = new Date(day); start.setHours(PRELIM_DISP.from)
+  const end = new Date(day); end.setHours(PRELIM_DISP.to)
+  return { ...e, allDay: false, start, end }
+}
+// Disp med de preliminära tiderna (för "prel." i kalendern)
+export const isPrelimDisp = (o) => !o.all_day && isDispTitle(o.title) && !!o.end
+  && new Date(o.start).getHours() === PRELIM_DISP.from && new Date(o.start).getMinutes() === 0
+  && new Date(o.end).getHours() === PRELIM_DISP.to && new Date(o.end).getMinutes() === 0
 
 // Ett ändrat tillfälle i en serie (RECURRENCE-ID) har samma UID som serien. Det ursprungliga
 // tillfället tas bort ur serien, och det ändrade blir en egen händelse med eget id.

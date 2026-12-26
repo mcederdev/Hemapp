@@ -4,6 +4,7 @@ import { MemberTag } from './MemberPicker'
 import SwipeRow from './Swipe'
 import Icon from './Icon'
 import { catById } from '../lib/categories'
+import { isPrelimDisp } from '../lib/ics'
 
 // Tidslinjerad: tid till vänster, färgad stapel per person, titel och detaljer
 export default function EventRow({ occ, day, byId, onRemove, onOpen, badge, className = '' }) {
@@ -11,7 +12,7 @@ export default function EventRow({ occ, day, byId, onRemove, onOpen, badge, clas
   const [main, sub] = splitTime(l.time)
   const member = byId[occ.member_id]
   const cat = catById[occ.category]
-  const details = [l.note, cat && `${cat.emoji} ${cat.label}`, occ.location].filter(Boolean)
+  const details = [isPrelimDisp(occ) && 'Preliminärt, SJ har inte satt tiderna', l.note, cat && `${cat.emoji} ${cat.label}`, occ.location].filter(Boolean)
   const body = (
     <>
       <div className="tl-time">
