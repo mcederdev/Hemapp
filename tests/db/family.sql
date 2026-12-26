@@ -26,6 +26,7 @@ insert into settlements (household_id, month, amount) values ('10000000-0000-000
 insert into subscriptions (household_id, name, amount, bill_id) values ('10000000-0000-0000-0000-000000000001', 'Film', 99.5, '70000000-0000-0000-0000-000000000001');
 insert into grocery_spend (household_id, amount) values ('10000000-0000-0000-0000-000000000001', 512.35);
 insert into overtime_settings (member_id, household_id) values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001');
+insert into tour_registers (member_id, household_id, month, station, tours) values ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '2026-12', 'M1L', '[{"name":"M1L524","dag":1,"days":[16],"segments":[{"type":"tag","s":368,"e":534,"train":"524"}]}]');
 insert into overtime (household_id, member_id, day, starts_at, ends_at) values ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '2026-12-01', '2026-12-01T16:00:00Z', '2026-12-01T18:00:00Z');
 insert into vab_days (household_id, child_id, day) values ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', '2026-12-02');
 insert into reminders (household_id, title, due_date) values ('10000000-0000-0000-0000-000000000001', 'Byt batteri', '2027-01-01');
