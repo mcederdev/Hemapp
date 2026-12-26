@@ -7,8 +7,9 @@ import { guessCategory } from '../lib/categories'
 import { splitOvertime, overtimePay, rates, fmtH, reportDay, shiftOb, isLayover, tourKey, obPay, monthlyTotals, obRates, obRateKnown, isShortOt, hours2 } from '../lib/overtime'
 import { alertError } from '../lib/errors'
 import { confirmSaved } from '../lib/motion'
-import Sheet from './Sheet'
-import TrainOvertime from './TrainOvertime'
+import Sheet, { Fab } from './Sheet'
+import Expand from './Expand'
+import TrainRegister, { TrainSuggestions, countedSuggestions } from './TrainOvertime'
 import { regsByMonth, shiftTours, trainSuggestions, autoLayovers } from '../lib/trainOvertime'
 
 const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr'
@@ -45,7 +46,7 @@ export default function Overtime({ householdId, me, household }) {
   const [salary, setSalary] = useState('')
   const [editSalary, setEditSalary] = useState(false)
   const [form, setForm] = useState(null)
-  const [showOld, setShowOld] = useState(false)
+  const [showOpen, setShowOpen] = useState(false)
   const [hideShort, setHideShort] = useState(readHide)
   const toggleShort = (v) => { setHideShort(v); try { localStorage.setItem(HIDE_KEY, v ? '1' : '0') } catch { /* privat läge */ } }
   const vis = (list) => (hideShort ? list.filter((r) => !isShortOt(r)) : list)
@@ -121,65 +122,82 @@ export default function Overtime({ householdId, me, household }) {
       </section>
     )
   }
+  // Det som väntar på Magnus: tågförslag, överliggningar utan tider och övertid att rapportera
+  const todoTrains = countedSuggestions(suggestions, minOf(s))
+  const todoCount = todoTrains.length + (missing.length ? 1 : 0) + (open.length ? 1 : 0)
+  const shown = (m) => m.ot - (hideShort ? m.otShort : 0)
+  const lastPaid = monthKeys.find((k) => k < nowKey)
+  const regMonths = regRows.map((r) => r.month).sort().reverse()
+  const visAhead = vis(ahead)
   return (
-    <section>
+    <section className="ot-page">
       <h2>Övertid</h2>
       {nowMonth && (
-        <div className="stat-tiles mb">
-          <div className="stat-tile"><strong>{nowMonth.missing ? '≈ ' : ''}{kr(nowMonth.ob)}</strong><span>OB i {monthOnly(nowKey)}</span></div>
-          <div className="stat-tile"><strong>{kr(nowMonth.ot - (hideShort ? nowMonth.otShort : 0))}</strong><span>övertid i {monthOnly(nowKey)}</span></div>
-          <div className="stat-tile"><strong>{nowMonth.missing ? '≈ ' : ''}{kr(nowMonth.ob + nowMonth.ot - (hideShort ? nowMonth.otShort : 0))}</strong><span>totalt, med planerade pass</span></div>
+        <div className="card stack ot-hero">
+          <span className="muted small">{cap(monthOnly(nowKey))} hittills + planerat</span>
+          <strong className="big-num">{nowMonth.missing ? '≈ ' : ''}{kr(nowMonth.ob + shown(nowMonth))}</strong>
+          <span className="muted small">OB {kr(nowMonth.ob)} · övertid {kr(shown(nowMonth))}</span>
         </div>
       )}
+
+      <h3 className="ot-todo-h">Att göra{todoCount ? <span className="muted"> · {todoCount}</span> : ''}</h3>
+      {todoCount === 0 && <p className="muted small quiet-line">✓ Inget att göra just nu. Tryck på ett jobbpass i kalendern för att fylla i övertid, eller på plusknappen.</p>}
+      <TrainSuggestions me={me} regRows={regRows} reloadRegs={regT.reload} suggestions={suggestions} ot={ot} s={s} minMinutes={minOf(s)} />
       {missing.length > 0 && (
-        <button className="wide ot-missing" onClick={() => setTourForm({ name: missing[0], end1: '', start2: '', queue: true, n: 1, of: missing.length })}>
-          🛏️ {missing.length} {missing.length === 1 ? 'överliggning saknar' : 'överliggningar saknar'} tider · fyll i
+        <button className="card todo-card todo-row" onClick={() => setTourForm({ name: missing[0], end1: '', start2: '', queue: true, n: 1, of: missing.length })}>
+          <span>{missing.length} {missing.length === 1 ? 'överliggning saknar' : 'överliggningar saknar'} tider</span><span className="link nowrap">Fyll i</span>
         </button>
       )}
-      <div className="card stack ot-sum">
-        <span className="muted small">Att rapportera{open.length ? ` · ${open.length} pass` : ''}</span>
-        <strong className="big-num">{kr(tot.pay)}</strong>
-        <span className="small">{fmtH(tot.day + tot.other)}{tot.day ? ` · vardag 06–20 ${fmtH(tot.day)}` : ''}{tot.other ? ` · annan tid ${fmtH(tot.other)}` : ''}</span>
-        {shortOpen.length > 0 && <span className="muted small">{hideShort ? `Med 1–5 min: ${kr(tot.pay + totShort.pay)} · ${shortOpen.length} dolda` : `Varav 1–5 min: ${kr(totShort.pay)} · ${shortOpen.length} st`}</span>}
-        <span className="muted small">Lägg in den i arbetsgivarens system senast {prettyDay(rd).replace(/\.$/, '')}. Du får en påminnelse den dagen.</span>
-        {open.length > 0 && <button className="primary" onClick={report}>✓ Inlagt i arbetsgivarens system</button>}
-      </div>
-      <ul className="list">
-        {vis(open).map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}
-      </ul>
-      {vis(ahead).length > 0 && <>
-        <h4 className="day">Planerad övertid, rapporteras när den är gjord</h4>
-        <ul className="list">{vis(ahead).map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}</ul>
-      </>}
-      {open.length + ahead.length === 0 && <p className="muted">Ingen övertid att rapportera. Tryck på ett jobbpass i kalendern och fyll i när du faktiskt slutade, eller lägg till här nedan.</p>}
-      <label className="row small ot-hide-short"><input type="checkbox" checked={hideShort} onChange={(e) => toggleShort(e.target.checked)} /> Dölj övertid under 6 min (1–5 min). Den sparas och räknas ändå.</label>
-      <button className="wide" onClick={() => setForm({ day: t, from: '', to: '', free: false, note: '' })}>➕ Lägg till / räkna ut övertid</button>
-      <TrainOvertime me={me} householdId={householdId} regRows={regRows} reloadRegs={regT.reload} tours={tourList} suggestions={suggestions} hiddenShort={allSuggestions.length - suggestions.length} ot={ot} s={s} minMinutes={minOf(s)} reloadTrains={trainT.reload} />
+      {open.length > 0 && (
+        <div className="card stack todo-card ot-sum">
+          <button className="todo-row plain" onClick={() => setShowOpen(!showOpen)} aria-expanded={showOpen}>
+            <span>Rapportera {vis(open).length} pass</span><strong className="nowrap">{kr(tot.pay)}</strong>
+          </button>
+          <span className="muted small">{fmtH(tot.day + tot.other)}{tot.other && tot.day ? ` · varav annan tid ${fmtH(tot.other)}` : tot.other ? ' annan tid' : ''} · senast {prettyDay(rd).replace(/\.$/, '')} · <button className="link small" onClick={() => setShowOpen(!showOpen)}>{showOpen ? 'dölj passen' : 'visa passen'}</button></span>
+          {shortOpen.length > 0 && <span className="muted small">{hideShort ? `Med 1–5 min: ${kr(tot.pay + totShort.pay)} · ${shortOpen.length} dolda` : `Varav 1–5 min: ${kr(totShort.pay)} · ${shortOpen.length} st`}</span>}
+          {showOpen && <ul className="list">{vis(open).map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}</ul>}
+          <button className="primary" onClick={report}>✓ Inlagt i arbetsgivarens system</button>
+        </div>
+      )}
 
-      <div className="card small mt">
-        <div className="row between"><span>Vardag 06–20</span><strong>{krx(r.day)}/h</strong></div>
-        <div className="row between"><span>Annan tid, helg, ledig dag, aftnar</span><strong>{krx(r.other)}/h</strong></div>
-        <p className="muted small">Lön {kr(s.salary)} / {s.div_day || 94} och / {s.div_other || 72}. Semestertillägg ingår. {minOf(s) ? 'Under 15 minuter i följd ersätts inte. ' : ''}<button className="link small" onClick={() => setEditSalary(true)}>Ändra lön</button></p>
+      <div className="ot-more">
+        <Expand title="Per månad" icon="chart" summary={lastPaid ? `${monthOnly(lastPaid)} ${kr(months[lastPaid].ob + shown(months[lastPaid]))}` : ''}>
+          {missing.length > 0 && <p className="muted small">≈ betyder att en överliggning saknar tider. Tills dess räknas vilan som 22–06.</p>}
+          {monthKeys.length === 0 && <p className="muted small">Inga jobbpass i kalendern än. Pass som har kategorin Jobb räknas in automatiskt.</p>}
+          <ul className="list ob-months">
+            {monthKeys.map((k) => <MonthRow key={k} k={k} x={months[k]} hideShort={hideShort} now={nowKey} paid={s.paid?.[k]} onPaid={'paid' in s ? (v) => save({ paid: { ...(s.paid || {}), [k]: v } }) : null} defaultOpen={k === lastPaid} />)}
+          </ul>
+          <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger varken obetald vila eller kvartstid OB.</p>
+        </Expand>
+        {visAhead.length > 0 && <Expand title="Planerad övertid" icon="calendar" summary={`${visAhead.length} pass`}>
+          <p className="muted small">Rapporteras när den är gjord.</p>
+          <ul className="list">{visAhead.map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}</ul>
+        </Expand>}
+        <Expand title="Turregister och tågtider" icon="repeat" summary={regMonths.length ? monthOnly(regMonths[0]) : 'Inget uppladdat'}>
+          <TrainRegister me={me} householdId={householdId} regRows={regRows} reloadRegs={regT.reload} tours={tourList} suggestions={suggestions} hiddenShort={allSuggestions.length - suggestions.length} minMinutes={minOf(s)} reloadTrains={trainT.reload} />
+          {Object.keys(manualTours).length > 0 && <details className="small mt"><summary>Egna överliggningstider ({Object.keys(manualTours).length})</summary>
+            <ul className="list">{Object.entries(manualTours).sort().reverse().map(([name, v]) => <li key={name} className="tap" onClick={() => setTourForm({ name, ...v })}><span>{tourLabel(name)}</span><span className="muted">slut dag 1 {v.end1} · start dag 2 {v.start2}</span></li>)}</ul>
+          </details>}
+        </Expand>
+        {done.length > 0 && <Expand title="Rapporterad övertid" icon="check" summary={String(done.length)}>
+          <ul className="list">{done.map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}</ul>
+        </Expand>}
+        <Expand title="Lön, satser och visning" icon="wallet" summary={kr(s.salary)}>
+          <div className="stack small">
+            <div className="row between"><span>Vardag 06–20</span><strong>{krx(r.day)}/h</strong></div>
+            <div className="row between"><span>Annan tid, helg, ledig dag, aftnar</span><strong>{krx(r.other)}/h</strong></div>
+            <p className="muted small">Lön {kr(s.salary)} / {s.div_day || 94} och / {s.div_other || 72}. Semestertillägg ingår. {minOf(s) ? 'Under 15 minuter i följd ersätts inte. ' : ''}<button className="link small" onClick={() => setEditSalary(true)}>Ändra lön</button></p>
+            <p className="muted small">OB per timme från {obRates(t).from}: enkel {krx(obRates(t).enkel)}, kvalificerad {krx(obRates(t).kval)}, storhelg {krx(obRates(t).storhelg)}. Äldre månader räknas med beloppen som gällde då.</p>
+            <label className="row small ot-hide-short"><input type="checkbox" checked={hideShort} onChange={(e) => toggleShort(e.target.checked)} /> Dölj övertid under 6 min (1–5 min). Den sparas och räknas ändå.</label>
+          </div>
+        </Expand>
       </div>
 
-      <h3 className="mt">OB och övertid per månad</h3>
-      {missing.length > 0 && <p className="muted small">≈ betyder att en överliggning saknar tider. Tills dess räknas vilan som 22–06.</p>}
-      {monthKeys.length === 0 && <p className="muted small">Inga jobbpass i kalendern än. Pass som har kategorin Jobb räknas in automatiskt.</p>}
-      <ul className="list ob-months">
-        {monthKeys.map((k) => <MonthRow key={k} k={k} x={months[k]} hideShort={hideShort} now={nowKey} paid={s.paid?.[k]} onPaid={'paid' in s ? (v) => save({ paid: { ...(s.paid || {}), [k]: v } }) : null} defaultOpen={k <= t.slice(0, 7) && monthKeys.filter((m) => m <= t.slice(0, 7))[0] === k} />)}
-      </ul>
-      <p className="muted small">OB räknas från dina schemalagda jobbpass. Tid som ligger som övertid ger ingen OB. På överliggningar ger varken obetald vila eller kvartstid OB. Per timme från {obRates(t).from}: enkel {krx(obRates(t).enkel)}, kvalificerad {krx(obRates(t).kval)}, storhelg {krx(obRates(t).storhelg)}. Äldre månader räknas med beloppen som gällde då.</p>
-      {Object.keys(manualTours).length > 0 && <details className="small mt"><summary>Egna överliggningstider ({Object.keys(manualTours).length})</summary>
-        <ul className="list">{Object.entries(manualTours).sort().reverse().map(([name, v]) => <li key={name} className="tap" onClick={() => setTourForm({ name, ...v })}><span>{tourLabel(name)}</span><span className="muted">slut dag 1 {v.end1} · start dag 2 {v.start2}</span></li>)}</ul>
-      </details>}
       {tourForm && <Sheet title={`Överliggning ${tourLabel(tourForm.name)}`} onClose={() => setTourForm(null)}>
         {tourForm.of > 1 && <p className="muted small">{tourForm.n} av {tourForm.of}. Nästa öppnas när du sparar.</p>}
         <TourForm key={tourForm.name} f={tourForm} setF={setTourForm} onSave={async (v) => { if (await save({ tours: { ...manualTours, [tourForm.name]: v } })) setTourForm(nextTour()) }} onRemove={manualTours[tourForm.name] ? () => { const n = { ...manualTours }; delete n[tourForm.name]; save({ tours: n }); setTourForm(null) } : null} />
       </Sheet>}
-
-
-      {done.length > 0 && <button className="link small mt" onClick={() => setShowOld(!showOld)}>{showOld ? 'Dölj rapporterad' : `Visa rapporterad övertid (${done.length})`}</button>}
-      {showOld && <ul className="list">{done.map((x) => <Row key={x.id} x={x} s={s} onOpen={() => editRow(x)} />)}</ul>}
+      <Fab label="Lägg till övertid" onClick={() => setForm({ day: t, from: '', to: '', free: false, note: '' })} />
 
       {form && (
         <Sheet title={form.id ? 'Ändra övertid' : 'Övertid'} onClose={() => setForm(null)}>
@@ -220,6 +238,7 @@ export default function Overtime({ householdId, me, household }) {
 }
 
 const monthOnly = (k) => monthName(k + '-01').split(' ')[0]
+const cap = (x) => x[0].toUpperCase() + x.slice(1)
 // "2026-11 M1L494" → "M1L494 · november 2026"
 const tourLabel = (key) => { const [m, ...t] = key.split(' '); return /^\d{4}-\d{2}$/.test(m) ? `${t.join(' ')} · ${monthName(m + '-01')}` : key }
 
@@ -239,7 +258,7 @@ function TourForm({ f, setF, onSave, onRemove }) {
 }
 
 // En månad: OB per sort och övertid. Tryck för att fälla ut på plats.
-function MonthRow({ k, x: all, hideShort, now, defaultOpen, paid, onPaid }) {
+export function MonthRow({ k, x: all, hideShort, now, defaultOpen, paid, onPaid }) {
   const [open, setOpen] = useState(defaultOpen)
   // Dolda korta övertider dras bara av i det som visas. Raden "varav 1–5 min" visar dem för sig.
   const x = hideShort && all.otShortCount ? { ...all, ot: all.ot - all.otShort, otCount: all.otCount - all.otShortCount, otDay: all.otDay - all.otShortDay, otOther: all.otOther - all.otShortOther } : all

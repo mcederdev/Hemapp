@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 vi.mock('../src/supabase', () => ({ supabase: {} }))
-const { default: TrainOvertime } = await import('../src/components/TrainOvertime.jsx')
+const { default: TrainRegister, TrainSuggestions } = await import('../src/components/TrainOvertime.jsx')
 const { shiftTours, trainSuggestions } = await import('../src/lib/trainOvertime.js')
 
 const reg = JSON.parse(readFileSync(new URL('./fixtures/turregister-2026-12.json', import.meta.url), 'utf8'))
@@ -13,9 +13,10 @@ const late = { train: '527', dep_day: '2026-12-16', arr_day: '2026-12-16', adv_a
 
 it('visar förslaget och turen', () => {
   const tours = shiftTours([shift], { '2026-12': reg }, [late])
-  const html = renderToString(createElement(TrainOvertime, { me: { id: 'm' }, householdId: 'h', regRows: [{ month: '2026-12', ...reg }], reloadRegs: () => {}, tours, suggestions: trainSuggestions(tours), ot: {}, s: { salary: 43670 }, minMinutes: 15, reloadTrains: () => {} }))
+  const props = { me: { id: 'm' }, householdId: 'h', regRows: [{ month: '2026-12', ...reg }], reloadRegs: () => {}, tours, suggestions: trainSuggestions(tours), ot: {}, s: { salary: 43670 }, minMinutes: 15, reloadTrains: () => {} }
+  const html = renderToString(createElement('div', null, createElement(TrainSuggestions, props), createElement(TrainRegister, props)))
   const text = html.replace(/<!-- -->/g, '')
-  expect(text).toContain('tåg 527 kom 25 min sent')
+  expect(text).toContain('Tåg 527 kom 25 min sent')
   expect(text).toContain('14:07–14:32 efter turslut')
   expect(html).toContain('Lägg till')
   expect(text).toContain('Turregister: December 2026')
