@@ -14,7 +14,7 @@ struct TourPage: View {
             .toolbar {
                 // Följt tåg: tåg och slutstation uppe bredvid klockan, där inget scrollar in under
                 if model.follow != nil, let s = model.other {
-                    ToolbarItem(placement: .topBarLeading) { TrainPill(status: s).frame(maxWidth: 112, alignment: .leading) }
+                    ToolbarItem(placement: .topBarLeading) { TrainPill(status: s) }
                 }
                 if model.follow == nil, let tour = model.tour, tour.trains.count > 1 {
                     ToolbarItem(placement: .topBarLeading) {

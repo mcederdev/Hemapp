@@ -150,10 +150,11 @@ struct TrainPill: View {
     var status: TrainStatus
 
     var body: some View {
-        Text(Display.title(train: status.train, destination: status.destination))
-            .font(.footnote.weight(.bold)).foregroundStyle(.black)
-            .lineLimit(1).minimumScaleFactor(0.55).truncationMode(.tail)
-            .padding(.horizontal, 7).padding(.vertical, 2)
+        // Bara tågnumret: slutstationen tog för mycket plats bredvid klockslaget
+        Text(status.train)
+            .font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(.black)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 9).padding(.vertical, 2)
             .background(Capsule().fill(.orange))
     }
 }
