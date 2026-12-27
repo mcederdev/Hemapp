@@ -36,19 +36,25 @@ struct NowCard: View {
 /// Själva tåget, används både i turen och för ett annat tåg
 struct StatusBody: View {
     var status: TrainStatus
+    var showTitle = true      // av när raden står uppe bredvid klockan (följt tåg)
     @Environment(\.isLuminanceReduced) private var dimmed
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(Display.title(train: status.train, destination: status.destination))
-                .font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+            // Tåg och slutstation på en rad, liten och markerad (rubriken ovanför upprepar inte tågnumret)
+            if showTitle { TrainPill(status: status) }
             Text(Display.headline(status))
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            HStack(spacing: 6) {
+            let countdown = Display.countdown(status)
+            // Med nedräkning säger den redan att tåget är i tid, så raden med "I tid" behövs inte (kortet får plats)
+            if countdown == nil { HStack(spacing: 6) {
                 DelayBadge(minutes: status.delayMinutes, state: status.state)
                 if let speed = Display.speed(status), !dimmed {
                     Text(speed).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
+            } }
+            if let c = countdown {
+                CountdownView(countdown: c)
             }
             if let p = Display.primary(status) {
                 PrimaryBox(primary: p)
@@ -108,11 +114,47 @@ struct TimesView: View {
                 .strikethrough(late)
                 .foregroundStyle(late ? .secondary : .primary)
             if late {
-                Text(Display.time(time?.estimated ?? time?.actual)).foregroundStyle(.orange)
+                Text(Display.time(time?.estimated ?? time?.actual)).foregroundStyle(.red)
             }
         }
         .font(.body.monospacedDigit().weight(.semibold))
         .lineLimit(1).minimumScaleFactor(0.8)   // båda tiderna ska alltid synas hela
         .accessibilityLabel(late ? "Tidtabell \(Display.time(time?.planned)), beräknad \(Display.time(time?.estimated ?? time?.actual))" : "Klockan \(Display.time(time?.planned))")
+    }
+}
+
+/// Nedräkning till annonserad avgång, stor och grön. Teknisk tid under om den är senare.
+struct CountdownView: View {
+    var countdown: Display.Countdown
+
+    var body: some View {
+        // En rad: "Avgår om" och nedräkningen. Den annonserade tiden står redan i rutan under.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("Avgår om").font(.caption2).foregroundStyle(.secondary)
+                // Räknar ner av sig själv, också med skärmen nere (då en gång i minuten)
+                Text(timerInterval: Date()...max(Date(), countdown.advertised), countsDown: true)
+                    .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(.green).lineLimit(1).minimumScaleFactor(0.6)
+            }
+            if let t = countdown.technical {
+                Text("Teknisk \(Display.time(t))").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Tåg och slutstation på en rad, liten och markerad
+struct TrainPill: View {
+    var status: TrainStatus
+
+    var body: some View {
+        // Bara tågnumret: slutstationen tog för mycket plats bredvid klockslaget
+        Text(status.train)
+            .font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(.black)
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 9).padding(.vertical, 2)
+            .background(Capsule().fill(.orange))
     }
 }

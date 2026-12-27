@@ -8,10 +8,15 @@ struct TourPage: View {
     var body: some View {
         @Bindable var model = model
         content
-            .navigationTitle("Min tur")
+            // Följer jag ett tåg står tågnumret redan i kortet, så rubriken blir tom (eller bara "Demo")
+            .navigationTitle(model.follow == nil ? "Min tur" + (model.demo != nil ? " · demo" : "") : "")
             .navigationDestination(for: Leg.self) { leg in DetailView(leg: leg) }
             .toolbar {
-                if let tour = model.tour, tour.trains.count > 1 {
+                // Följt tåg: tåg och slutstation uppe bredvid klockan, där inget scrollar in under
+                if model.follow != nil, let s = model.other {
+                    ToolbarItem(placement: .topBarLeading) { TrainPill(status: s) }
+                }
+                if model.follow == nil, let tour = model.tour, tour.trains.count > 1 {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { showList = true } label: { Image(systemName: "list.bullet") }
                             .accessibilityLabel("Hela turen")
@@ -24,7 +29,9 @@ struct TourPage: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let tour = model.tour {
+        if let nr = model.follow {
+            FollowedTrainView(number: nr)
+        } else if let tour = model.tour {
             switch tour.state {
             case .none:
                 NoTourView(tours: tour.tours, error: model.error, fetchedAt: tour.fetchedAt)
@@ -100,6 +107,72 @@ struct NoTourView: View {
                 FreshnessLine(fetchedAt: fetchedAt, error: error)
             }
             .padding(.horizontal, 4)
+        }
+    }
+}
+
+/// Ett tåg jag valt att följa. Ersätter turen på huvudsidan tills jag slutar följa det.
+struct FollowedTrainView: View {
+    @Environment(AppModel.self) private var model
+    var number: String
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                if let s = model.other {
+                    NavigationLink { DetailView(status: s) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            StatusBody(status: s, showTitle: false)
+                            AheadView(status: s)
+                            FreshnessLine(fetchedAt: s.fetchedAt, error: model.otherError)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else if let e = model.otherError {
+                    MessageView(icon: "exclamationmark.triangle", title: e.text, text: "Försöker igen var 15:e sekund.")
+                } else {
+                    LoadingView()
+                }
+            }
+            .padding(.horizontal, 2)
+        }
+    }
+}
+
+/// Följt tåg: beräknad ankomst till slutstationen och hur lång tid det är kvar
+struct AheadView: View {
+    var status: TrainStatus
+
+    var body: some View {
+        if let f = Display.finalArrival(status) {
+            // "om …" står uppe bredvid rubriken, där det finns plats. Nedersta raden dras in från klockans rundade hörn.
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text("Slutstation").font(.caption2).foregroundStyle(.secondary)
+                    Spacer(minLength: 2)
+                    if f.eta > Date() {
+                        Text("om \(Display.remaining(to: f.eta))").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
+                HStack(spacing: 4) {
+                    Text(f.stop.name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 2)
+                    // Sen = röd, i tid eller före = grön
+                    let color: Color = f.delay > 0 ? .red : .green
+                    Text(Display.time(f.eta)).font(.footnote.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(color)
+                    if f.delay != 0 {
+                        Text(f.delay > 0 ? "+\(f.delay) min" : "\(f.delay) min").font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(color)
+                    }
+                }
+                .padding(.horizontal, 10)
+            }
+            .padding(.bottom, 10)
+            .padding(.top, 4)
+            .accessibilityElement(children: .combine)
         }
     }
 }

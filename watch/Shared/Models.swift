@@ -21,6 +21,7 @@ struct StopTime: Codable, Hashable, Sendable {
     var planned: Date?
     var estimated: Date?
     var actual: Date?
+    var technical: Date?      // tågets tekniska tid, kan vara senare än den annonserade (planned)
     var canceled: Bool?
 
     /// Den bästa tiden vi har: verklig, annars beräknad, annars tidtabell
@@ -93,6 +94,7 @@ struct Leg: Codable, Hashable, Identifiable, Sendable {
     var date: String
     var fromName: String?
     var toName: String?
+    var toSig: String?        // där min del av tåget slutar (Trafikverkets signatur)
     var dep: Date?
     var arr: Date?
     var tour: String?
@@ -116,6 +118,8 @@ struct Tour: Codable, Hashable, Sendable {
     var current: Int?
     var trains: [Leg]
     var fetchedAt: Date?
+    /// Servern har levererat push till klockan, så klockans egna påminnelser behövs inte
+    var push: Bool? = nil
 }
 
 struct ServerError: Codable, Error, Sendable {

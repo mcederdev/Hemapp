@@ -35,7 +35,7 @@ struct DemoSource: TrainSource {
         if scenario == .offline { throw FetchError.offline }
         if number == "0" { throw FetchError.notFound("Tåg 0 hittades inte i går eller i dag") }
         var s = Demo.status(train: number, scenario: .running, now: now)
-        s.destination = "Göteborg C"
+        s.destination = "Göteborg C"   // påhittat, samma för alla nummer i demoläget
         return s
     }
 }

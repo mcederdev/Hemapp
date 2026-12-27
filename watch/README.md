@@ -35,16 +35,18 @@ xcodebuild test -project MinTur.xcodeproj -scheme MinTur -destination 'platform=
 2. Slå på utvecklarläget på klockan: *Inställningar → Integritet och säkerhet → Utvecklarläge*. Klockan startar om.
 3. Välj din klocka som mål i Xcode och tryck ▶︎. Första gången kan det ta några minuter.
 
-## Koppla klockan (steg 2)
+## Koppla klockan
 1. Logga in i Hemappen på webben → **Familj → Apple Watch → Koppla klocka**. Du får en sexsiffrig kod som gäller i 5 minuter.
-2. Skriv koden i klockappen. Klockan får en egen token som sparas i klockans Keychain. Den kan bara läsa tåguppgifter och din tur.
+2. Tryck **Ange kod** i klockappen och skriv koden. Klockan får en egen token som sparas i klockans Keychain. Den kan bara läsa tåguppgifter och din tur.
 3. På webben ser du kopplade klockor och kan ta bort dem. En borttagen klocka visar kopplingen igen.
+4. Under Inställningar på klockan finns **Koppla från klockan**.
 
 ## Skärmar
 - **Min tur**: ett tåg per skärm i turens ordning. Det pågående tåget väljs automatiskt, och kronan bläddrar. Knappen uppe till vänster visar hela turen.
 - **Nu**: tågnummer och slutstation, var tåget är, försening, nästa uppehåll med tid och stort spårnummer. Ändrat spår visas i orange med texten "Nytt spår".
 - **Detaljer** (tryck på tåget): kommande uppehåll med spår, annonserad orsak och möjlig orsak.
-- **Annat tåg** (svep åt vänster): följ valfritt tågnummer, senaste valen och inställningar.
+- **Annat tåg** (svep åt vänster): ange tågnummer med sifferknappar eller välj ett av de senaste. Det följda tåget ersätter turen på huvudsidan tills du trycker *Tillbaka till min tur*. Här finns också inställningarna.
+- **Påminnelse**: 5 minuter före varje kommande ankomst (beräknad tid) kommer en notis med station, tid och spår. Den läggs om vid varje hämtning. Stängs av under Inställningar.
 
 ## Uppdatering
 - Var 15:e sekund när appen är framme, annars inget. Hämtar direkt när du lyfter handleden.
@@ -57,3 +59,21 @@ Serveradressen ligger i `Config/Server.xcconfig`. Där finns inga nycklar. Trafi
 - `App/` – appen (SwiftUI-vyer och tillstånd)
 - `Shared/` – modeller, tidslogik, demodata, lagring (delas med widgeten i steg 4)
 - `Tests/` – enhetstester
+
+## Push från servern (del 3)
+
+Servern (min-tur, action `push_tick`) körs varje minut av pg_cron för klockor som har skickat en push-adress. Den skickar:
+
+- **Före varje uppehåll**: när tåget passerar driftplatsen som enligt tidtabellen ligger 4–8 min före (t.ex. Mellby före Hässleholm C), räknat från passagen. Annars när beräknad ankomst är 5 min bort.
+- **Nytt spår** vid ett uppehåll som är kvar.
+- **Försening** som har ökat med minst 3 minuter.
+
+För turens tåg gäller bara din del (påstigning till avstigning). Ett tåg du följer manuellt bevakas i högst 12 timmar.
+När servern har levererat en push till klockan lägger klockan inga egna påminnelser, så att de inte kommer dubbelt.
+
+Det här krävs:
+1. En APNs-nyckel (.p8) från developer.apple.com → Certificates, Identifiers & Profiles → Keys → + → Apple Push Notifications service.
+2. I Supabase → Edge Functions → Secrets: `APNS_KEY` (hela innehållet i .p8-filen), `APNS_KEY_ID` (Key ID) och `APNS_TEAM_ID` (3RCV5VJ8HP).
+3. Push Notifications på app-id:t. `MinTur.entitlements` har `aps-environment`, och automatisk signering i Xcode lägger till det.
+
+Byggd från Xcode använder klockan Apples testmiljö (sandbox). Push fungerar inte i simulatorn.

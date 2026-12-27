@@ -51,7 +51,8 @@ final class DisplayTests: XCTestCase {
         XCTAssertEqual(Display.delayText(0), "I tid")
         XCTAssertEqual(Display.delayText(4), "+4 min")
         XCTAssertEqual(Display.delayText(-3), "3 min före")
-        XCTAssertEqual(Display.delayLevel(2), .onTime)
+        XCTAssertEqual(Display.delayLevel(0), .onTime)
+        XCTAssertEqual(Display.delayLevel(1), .late)
         XCTAssertEqual(Display.delayLevel(3), .late)
         XCTAssertEqual(Display.delayLevel(6), .veryLate)
     }
@@ -87,5 +88,98 @@ final class DisplayTests: XCTestCase {
 
     func testOfflineDemoThrows() async {
         do { _ = try await DemoSource(scenario: .offline).tour(); XCTFail() } catch { XCTAssertEqual(error as? FetchError, .offline) }
+    }
+}
+
+// Påminnelser 5 minuter före uppehåll
+final class AlertPlanTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 1_798_000_000)
+
+    func testOneAlertPerUpcomingArrivalFiveMinutesBeforeEstimatedTime() {
+        let s = Demo.status(train: "526", scenario: .running, now: now)
+        let plan = AlertPlan.plan(s, now: now)
+        // Hässleholm kommer om 3 min (+4 sent = 7 min) → påminnelse om 2 min
+        XCTAssertEqual(plan.first?.title, "Hässleholm C om 5 min")
+        XCTAssertEqual(plan.first?.fireAt, now.addingTimeInterval(2 * 60))
+        XCTAssertTrue(plan.first?.body.contains("spår 3") ?? false)
+        XCTAssertEqual(plan.count, 5)
+    }
+
+    func testWithoutEstimateTheCurrentDelayMovesTheAlert() {
+        var s = Demo.status(train: "526", scenario: .running, now: now)
+        // Ingen beräknad tid för Stockholm C (ankomst om 230 min). 4 min sent → påminnelse 229 min fram, 3 min före → 222.
+        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 + 4 - 5) * 60))
+        s.delayMinutes = -3
+        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 - 3 - 5) * 60))
+    }
+
+    func testStopsAfterMyPartGetNoAlert() {
+        let s = Demo.status(train: "526", scenario: .running, now: now)
+        let plan = AlertPlan.plan(s, until: "Av", now: now)
+        XCTAssertEqual(plan.map(\.title), ["Hässleholm C om 5 min", "Alvesta om 5 min"])
+    }
+
+    func testNothingForArrivedOrCanceledTrain() {
+        var s = Demo.status(train: "526", scenario: .running, now: now)
+        s.state = .arrived
+        XCTAssertTrue(AlertPlan.plan(s, now: now).isEmpty)
+        s.state = .canceled
+        XCTAssertTrue(AlertPlan.plan(s, now: now).isEmpty)
+    }
+}
+
+// Nedräkning till annonserad avgång (påhittade tåg)
+final class CountdownTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 1_798_000_000)
+
+    func testCountsDownToAdvertisedTimeAtFirstStationAndShowsLaterTechnicalTime() {
+        var s = Demo.status(train: "506", scenario: .notDeparted, now: now)
+        let advertised = now.addingTimeInterval(12 * 60)
+        s.next?.departure?.technical = advertised.addingTimeInterval(60)   // 18:30 annonserad, 18:31 teknisk
+        let c = Display.countdown(s, now: now)
+        XCTAssertEqual(c?.advertised, advertised)
+        XCTAssertEqual(c?.technical, advertised.addingTimeInterval(60))
+    }
+
+    func testNoCountdownWhenLateOrFarAway() {
+        let s = Demo.status(train: "526", scenario: .atStation, now: now)   // 1 min sent i demon
+        XCTAssertNil(Display.countdown(s, now: now))
+        let early = Demo.status(train: "506", scenario: .notDeparted, now: now)
+        XCTAssertNil(Display.countdown(early, now: now.addingTimeInterval(-30 * 60)))   // mer än 20 min kvar
+        XCTAssertNil(Display.countdown(Demo.status(train: "526", scenario: .running, now: now), now: now))
+    }
+}
+
+// Följt tåg: ankomst till slutstationen (påhittade tåg)
+final class FinalArrivalTests: XCTestCase {
+    func testUsesDelayWhenNoEstimate() {
+        var s = Demo.status(train: "526", scenario: .running, now: Date(timeIntervalSince1970: 1_798_000_000))
+        guard var stops = s.stops, let i = stops.indices.last else { return XCTFail("inga uppehåll") }
+        let planned = stops[i].arrival?.planned ?? Date()
+        stops[i].arrival?.estimated = nil
+        s.stops = stops
+        s.delayMinutes = 4
+        let f = Display.finalArrival(s)
+        XCTAssertEqual(f?.eta, planned.addingTimeInterval(240))
+        XCTAssertEqual(f?.delay, 4)
+        XCTAssertEqual(Display.remaining(to: Date(timeIntervalSince1970: 7_000), now: Date(timeIntervalSince1970: 0)), "1 h 56 min")
+    }
+}
+
+// Serverns felsvar blir rätt fel i appen (401 visar kopplingen igen)
+final class APIClientTests: XCTestCase {
+    func testErrorMapping() {
+        XCTAssertEqual(APIClient.error(status: 401, data: Data(#"{"error":"unauthorized","message":"Inte kopplad eller inte inloggad"}"#.utf8)), .unauthorized)
+        XCTAssertEqual(APIClient.error(status: 404, data: Data(#"{"error":"not_found","message":"Tåg 99999 hittades inte i går eller i dag"}"#.utf8)), .notFound("Tåg 99999 hittades inte i går eller i dag"))
+        XCTAssertEqual(APIClient.error(status: 400, data: Data(#"{"error":"wrong_code","message":"Fel kod"}"#.utf8)), .server("Fel kod"))
+        XCTAssertEqual(APIClient.error(status: 502, data: Data()), .server("Servern svarade 502"))
+    }
+
+    func testDecodesMineResponseWithoutTrains() throws {
+        let json = #"{"date":"2026-12-27","tours":["M1LR09"],"state":"none","current":null,"trains":[],"fetchedAt":"2026-12-27T13:30:00.000Z"}"#
+        let t = try JSON.decoder.decode(Tour.self, from: Data(json.utf8))
+        XCTAssertEqual(t.state, TourState.none)
+        XCTAssertEqual(t.tours, ["M1LR09"])
+        XCTAssertTrue(t.trains.isEmpty)
     }
 }

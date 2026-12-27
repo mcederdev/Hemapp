@@ -16,8 +16,7 @@ struct DelayBadge: View {
     private var color: Color {
         switch Display.delayLevel(minutes) {
         case .onTime, .early: return .green
-        case .late: return .orange
-        case .veryLate: return .red
+        case .late, .veryLate: return .red   // sen = röd, i tid eller före = grön (Magnus)
         }
     }
 }
@@ -69,7 +68,7 @@ struct StateDot: View {
             Image(systemName: icon).foregroundStyle(color)
             if status.state != .canceled, status.delayMinutes != 0 {
                 Text(Display.delayText(status.delayMinutes)).font(.caption2.monospacedDigit())
-                    .foregroundStyle(status.delayMinutes >= 3 ? .orange : .secondary)
+                    .foregroundStyle(status.delayMinutes >= 1 ? .red : .green)
             }
         }
     }
