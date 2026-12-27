@@ -16,6 +16,12 @@ struct DetailView: View {
                 }
             }
             if let s {
+                // Uppehållen först: det är dem man trycker för att se. Orsaken kommer under.
+                Section("Kommande uppehåll") {
+                    let stops = s.stops ?? []
+                    if stops.isEmpty { Text("Inga fler uppehåll").font(.footnote).foregroundStyle(.secondary) }
+                    ForEach(stops, id: \.self) { stop in StopRow(stop: stop) }
+                }
                 let reasons = s.reasons ?? [], maybe = s.possibleReasons ?? []
                 if !reasons.isEmpty || !maybe.isEmpty {
                     Section("Orsak") {
@@ -38,11 +44,6 @@ struct DetailView: View {
                 }
                 if s.partlyCanceled == true {
                     Text("En eller flera stationer är inställda").font(.footnote).foregroundStyle(.red)
-                }
-                Section("Kommande uppehåll") {
-                    let stops = s.stops ?? []
-                    if stops.isEmpty { Text("Inga fler uppehåll").font(.footnote).foregroundStyle(.secondary) }
-                    ForEach(stops, id: \.self) { stop in StopRow(stop: stop) }
                 }
                 Section {
                     if let o = s.origin { LabeledContent("Från", value: o) }
