@@ -21,6 +21,7 @@ struct StopTime: Codable, Hashable, Sendable {
     var planned: Date?
     var estimated: Date?
     var actual: Date?
+    var technical: Date?      // tågets tekniska tid, kan vara senare än den annonserade (planned)
     var canceled: Bool?
 
     /// Den bästa tiden vi har: verklig, annars beräknad, annars tidtabell

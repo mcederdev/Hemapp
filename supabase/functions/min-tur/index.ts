@@ -123,6 +123,7 @@ async function loadTrains(key: string, trains: string[], from: string, to: strin
     if (needEvents) q += `<QUERY objecttype="RailwayEvent" namespace="ols.open" schemaversion="1.0"><FILTER><GTE name="StartDateTime" value="${new Date(now - 9 * 3_600_000).toISOString()}"/></FILTER></QUERY>`
     const res = await ask(key, q)
     const ann = pick(res, 'TrainAnnouncement'), pos = pick(res, 'TrainPosition')
+    if (todo.length) await addTechnical(key, todo, from, to, ann)
     for (const t of todo) {
       trainCache.set(cacheKey(t), {
         at: now, rows: ann.filter((a: any) => a.AdvertisedTrainIdent === t),
@@ -133,6 +134,30 @@ async function loadTrains(key: string, trains: string[], from: string, to: strin
     if (trainCache.size > 500) for (const [k, v] of trainCache) if (now - v.at > TRAIN_TTL * 4) trainCache.delete(k)
   }
   return Object.fromEntries(trains.map((t) => [t, trainCache.get(cacheKey(t))!]))
+}
+
+// Teknisk tid (t.ex. 18:31 när den annonserade är 18:30). Egen fråga, så att ett fel här aldrig stoppar resten.
+// Trafikverket har två fält som kan bära den; det som fungerar sparas.
+let techField: string | null | undefined
+async function addTechnical(key: string, trains: string[], from: string, to: string, ann: any[]) {
+  if (techField === null) return
+  for (const field of techField ? [techField] : ['TechnicalDateTime', 'LocationDateTimeOTN']) {
+    try {
+      const res = await ask(key, `<QUERY objecttype="TrainAnnouncement" namespace="Rail.TrafficInfo" schemaversion="2.0"><FILTER><AND>` +
+        `<IN name="AdvertisedTrainIdent" value="${esc(trains.join(','))}"/><EQ name="Advertised" value="true"/>` +
+        `<GTE name="ScheduledDepartureDateTime" value="${from}"/><LT name="ScheduledDepartureDateTime" value="${addDays(to, 1)}"/></AND></FILTER>` +
+        inc(['AdvertisedTrainIdent', 'LocationSignature', 'ActivityType', 'AdvertisedTimeAtLocation', field]) + `</QUERY>`)
+      const k = (r: any) => `${r.AdvertisedTrainIdent}|${r.LocationSignature}|${r.ActivityType}|${r.AdvertisedTimeAtLocation}`
+      const tech = new Map(pick(res, 'TrainAnnouncement').filter((r: any) => r[field]).map((r: any) => [k(r), r[field]]))
+      for (const r of ann) { const t = tech.get(k(r)); if (t) r.TechnicalDateTime = t }
+      if (!techField) console.log('min-tur teknisk tid från', field, tech.size)
+      techField = field
+      return
+    } catch (e) {
+      if (techField) return   // tillfälligt fel: försök igen nästa gång
+    }
+  }
+  techField = null   // inget av fälten finns: sluta fråga
 }
 
 // Positionen som hör till körningen (avgångsdagen), annars den senaste

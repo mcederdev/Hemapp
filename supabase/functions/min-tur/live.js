@@ -12,6 +12,8 @@ const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null)
 const actualOf = (r) => T(r.TimeAtLocationWithSeconds || r.TimeAtLocation)
 const plannedOf = (r) => T(r.AdvertisedTimeAtLocation)
 const estimatedOf = (r) => T(r.EstimatedTimeAtLocation)
+// Teknisk tid (tågets egen tidtabell), kan vara senare än den annonserade. Läggs på av servern när Trafikverket har den.
+const technicalOf = (r) => T(r.TechnicalDateTime)
 const isArrival = (r) => r.ActivityType === 'Ankomst'
 // Driftplatser utan resandeutbyte (t.ex. Mellby, Vätteryd) kommer med Advertised: false. De visas inte som uppehåll,
 // men deras tider säger var tåget senast passerade.
@@ -95,7 +97,7 @@ function stopsOf(rows, name) {
   const out = []
   for (const r of rows) {
     const last = out.at(-1)
-    const part = { planned: iso(plannedOf(r)), estimated: iso(estimatedOf(r)), actual: iso(actualOf(r)), canceled: !!r.Canceled }
+    const part = { planned: iso(plannedOf(r)), estimated: iso(estimatedOf(r)), actual: iso(actualOf(r)), technical: iso(technicalOf(r)), canceled: !!r.Canceled }
     if (last && last.signature === r.LocationSignature && !isArrival(r) && !last.departure) {
       last.departure = part
       if (r.TrackAtLocation) last.track = r.TrackAtLocation

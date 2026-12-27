@@ -54,6 +54,9 @@ struct StatusBody: View {
                     Text(speed).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
+            if let c = Display.countdown(status) {
+                CountdownView(countdown: c)
+            }
             if let p = Display.primary(status) {
                 PrimaryBox(primary: p)
             } else if status.state == .canceled {
@@ -118,5 +121,24 @@ struct TimesView: View {
         .font(.body.monospacedDigit().weight(.semibold))
         .lineLimit(1).minimumScaleFactor(0.8)   // båda tiderna ska alltid synas hela
         .accessibilityLabel(late ? "Tidtabell \(Display.time(time?.planned)), beräknad \(Display.time(time?.estimated ?? time?.actual))" : "Klockan \(Display.time(time?.planned))")
+    }
+}
+
+/// Nedräkning till annonserad avgång, stor och grön. Teknisk tid under om den är senare.
+struct CountdownView: View {
+    var countdown: Display.Countdown
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Avgår \(Display.time(countdown.advertised)) om").font(.caption2).foregroundStyle(.secondary)
+            // Räknar ner av sig själv, också med skärmen nere (då en gång i minuten)
+            Text(timerInterval: Date()...max(Date(), countdown.advertised), countsDown: true)
+                .font(.system(size: 38, weight: .bold, design: .rounded)).monospacedDigit()
+                .foregroundStyle(.green).lineLimit(1).minimumScaleFactor(0.6)
+            if let t = countdown.technical {
+                Text("Teknisk \(Display.time(t))").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

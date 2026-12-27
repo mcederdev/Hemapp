@@ -127,6 +127,28 @@ final class AlertPlanTests: XCTestCase {
     }
 }
 
+// Nedräkning till annonserad avgång (påhittade tåg)
+final class CountdownTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 1_798_000_000)
+
+    func testCountsDownToAdvertisedTimeAtFirstStationAndShowsLaterTechnicalTime() {
+        var s = Demo.status(train: "506", scenario: .notDeparted, now: now)
+        let advertised = now.addingTimeInterval(12 * 60)
+        s.next?.departure?.technical = advertised.addingTimeInterval(60)   // 18:30 annonserad, 18:31 teknisk
+        let c = Display.countdown(s, now: now)
+        XCTAssertEqual(c?.advertised, advertised)
+        XCTAssertEqual(c?.technical, advertised.addingTimeInterval(60))
+    }
+
+    func testNoCountdownWhenLateOrFarAway() {
+        let s = Demo.status(train: "526", scenario: .atStation, now: now)   // 1 min sent i demon
+        XCTAssertNil(Display.countdown(s, now: now))
+        let early = Demo.status(train: "506", scenario: .notDeparted, now: now)
+        XCTAssertNil(Display.countdown(early, now: now.addingTimeInterval(-30 * 60)))   // mer än 20 min kvar
+        XCTAssertNil(Display.countdown(Demo.status(train: "526", scenario: .running, now: now), now: now))
+    }
+}
+
 // Serverns felsvar blir rätt fel i appen (401 visar kopplingen igen)
 final class APIClientTests: XCTestCase {
     func testErrorMapping() {

@@ -91,6 +91,30 @@ enum Display {
         }
     }
 
+    /// Nedräkning till avgång när tåget står vid en station med resandeutbyte och inte är sent.
+    /// Räknar mot den annonserade tiden. Den tekniska visas bara om den är senare.
+    struct Countdown: Equatable {
+        var advertised: Date
+        var technical: Date?
+    }
+
+    static func countdown(_ s: TrainStatus, now: Date = Date()) -> Countdown? {
+        let dep: StopTime?
+        switch s.state {
+        case .atStation: dep = s.here?.departure
+        case .notDeparted: dep = s.next?.departure   // står på första stationen
+        default: return nil
+        }
+        guard let dep, dep.actual == nil, !(dep.canceled ?? false), let advertised = dep.planned else { return nil }
+        if let est = dep.estimated, est.timeIntervalSince(advertised) >= 60 { return nil }   // sent: ingen nedräkning
+        if s.delayMinutes > 0 { return nil }
+        let left = advertised.timeIntervalSince(now)
+        // Visas från 20 min före till avgångstiden. Vid första stationen står tåget ofta länge, därför gränsen.
+        guard left > -60, left <= 20 * 60 else { return nil }
+        let technical = dep.technical.flatMap { $0.timeIntervalSince(advertised) >= 30 ? $0 : nil }
+        return Countdown(advertised: advertised, technical: technical)
+    }
+
     /// Är tiden sen (minst 1 min efter tidtabellen)?
     static func isLate(_ t: StopTime?) -> Bool {
         guard let planned = t?.planned, let best = t?.estimated ?? t?.actual else { return false }

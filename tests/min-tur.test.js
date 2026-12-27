@@ -367,7 +367,7 @@ describe('funktionen min-tur', () => {
     expect(tvCalls.length).toBe(n)
     vi.setSystemTime(new Date('2026-12-28T07:00:20Z'))
     await call({ action: 'train', train: '526' }, web())
-    expect(tvCalls.length).toBe(n + 1)
+    expect(tvCalls.length).toBe(n + 2)   // tåget + den tekniska tiden (egen fråga)
   })
 
   it('okänt tågnummer ger 404, och tågnummer med annat än siffror ger 400', async () => {
