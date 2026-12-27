@@ -107,9 +107,9 @@ async function loadTrains(key: string, trains: string[], from: string, to: strin
     let q = ''
     if (todo.length) {
       q += `<QUERY objecttype="TrainAnnouncement" namespace="Rail.TrafficInfo" schemaversion="2.0" orderby="AdvertisedTimeAtLocation"><FILTER><AND>` +
-        `<IN name="AdvertisedTrainIdent" value="${esc(todo.join(','))}"/><EQ name="Advertised" value="true"/>` +
+        `<IN name="AdvertisedTrainIdent" value="${esc(todo.join(','))}"/>` +
         `<GTE name="ScheduledDepartureDateTime" value="${from}"/><LT name="ScheduledDepartureDateTime" value="${addDays(to, 1)}"/></AND></FILTER>` +
-        inc(['AdvertisedTrainIdent', 'ScheduledDepartureDateTime', 'InformationOwner', 'ActivityType', 'LocationSignature', 'AdvertisedTimeAtLocation', 'EstimatedTimeAtLocation',
+        inc(['AdvertisedTrainIdent', 'Advertised', 'ScheduledDepartureDateTime', 'InformationOwner', 'ActivityType', 'LocationSignature', 'AdvertisedTimeAtLocation', 'EstimatedTimeAtLocation',
           'TimeAtLocation', 'TimeAtLocationWithSeconds', 'TrackAtLocation', 'Canceled', 'Deviation', 'FromLocation', 'ToLocation', 'TypeOfTraffic']) + `</QUERY>` +
         `<QUERY objecttype="TrainPosition" namespace="järnväg.trafikinfo" schemaversion="1.1"><FILTER><AND>` +
         `<IN name="Train.AdvertisedTrainNumber" value="${esc(todo.join(','))}"/><EQ name="Status.Active" value="true"/><GTE name="ModifiedTime" value="${recent}"/></AND></FILTER></QUERY>`
@@ -129,6 +129,7 @@ async function loadTrains(key: string, trains: string[], from: string, to: strin
   return Object.fromEntries(trains.map((t) => [t, trainCache.get(cacheKey(t))!]))
 }
 
+// Med kommer också driftplatser utan resandeutbyte (Advertised false), för "Passerade Mellby"
 // Positionen som hör till körningen (avgångsdagen), annars den senaste
 function positionFor(positions: any[], date: string) {
   const sorted = [...positions].sort((a, b) => Date.parse(b.ModifiedTime || 0) - Date.parse(a.ModifiedTime || 0))

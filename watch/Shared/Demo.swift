@@ -55,7 +55,7 @@ enum Demo {
         let fetched = scenario == .stale ? t(now, -4) : now
         var s = TrainStatus(train: train, date: String(ISO8601DateFormatter().string(from: now).prefix(10)), owner: "SJ",
                             origin: "Malmö C", destination: "Stockholm C", startsAt: t(now, -40), endsAt: t(now, 230),
-                            state: .running, place: Place(kind: "near", signature: "Hm", name: "Hässleholm C", at: nil),
+                            state: .running, place: Place(kind: "passed", signature: "Mlb", name: "Mellby", at: t(now, -1)),
                             lastReport: Place(kind: "departure", signature: "Lu", name: "Lund C", at: t(now, -26)),
                             speed: 187, positionAt: t(now, -0.3), here: nil, next: nil, stops: [],
                             delayMinutes: 4, partlyCanceled: false, beyondData: false,

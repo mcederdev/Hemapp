@@ -59,6 +59,24 @@ describe('läge för ett tåg', () => {
     expect(s.stops.map((x) => x.name)).toEqual(['Hässleholm C', 'Alvesta', 'Linköping C', 'Stockholm C'])
   })
 
+  it('driftplats utan resandeutbyte (Mellby): "passerade" med tid och försening, men inte som uppehåll', () => {
+    const d = '2026-12-28'
+    const rows = run526(d, {
+      'Avgang|M': { TimeAtLocation: at(d, '07:08') }, 'Ankomst|Lu': { TimeAtLocation: at(d, '07:20') }, 'Avgang|Lu': { TimeAtLocation: at(d, '07:22') }
+    })
+    // Passager hos Trafikverket: Advertised false och ingen informationsägare
+    const pass = (sig, hm, act) => ({ AdvertisedTrainIdent: '526', ScheduledDepartureDateTime: `${d}T00:00:00.000+01:00`, Advertised: false, ActivityType: 'Avgang', LocationSignature: sig, AdvertisedTimeAtLocation: at(d, hm), TimeAtLocation: at(d, act) })
+    rows.push(pass('Väd', '07:40', '07:41'), pass('Mlb', '07:43', '07:46'))
+    const pos = { Position: { WGS84: 'POINT (13.70 56.10)' }, Speed: 160, TimeStamp: at(d, '07:47'), ModifiedTime: '2026-12-28T06:47:00.000Z' }
+    const s = trainStatus(pickRun(groupRuns(rows), {}, now(d, '07:47')), pos, { stations: { ...stations, Mlb: { name: 'Mellby', lon: 13.69, lat: 56.08 }, 'Väd': { name: 'Vätteryd', lon: 13.6, lat: 56.0 } }, codes, events: [], now: now(d, '07:47') })
+    expect(groupRuns(rows)).toHaveLength(1)
+    expect(s.state).toBe('running')
+    expect(s.where).toMatchObject({ kind: 'passed', name: 'Mellby', delayMinutes: 3 })
+    expect(s.delayMinutes).toBe(3)
+    expect(s.stops.map((x) => x.name)).not.toContain('Mellby')
+    expect(s.next).toMatchObject({ name: 'Hässleholm C' })
+  })
+
   it('står vid station: läget är "står i" och uppehållet här visas med avgång och spår', () => {
     const rows = run526('2026-12-28', {
       'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Lu': { TimeAtLocation: at('2026-12-28', '07:20') },
