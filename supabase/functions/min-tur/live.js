@@ -194,7 +194,8 @@ export function trainStatus(run, position, ctx) {
   if (allCanceled || (!rest.length && li < 0 && rows.some((r) => r.Canceled))) state = 'canceled'
   else if (!last) state = 'not_departed'
   // Trafikverket har bara svenska stationer: lämnade tåget den sista (t.ex. Hyllie mot Köpenhamn) kör det fortfarande
-  else if (!rest.length && !isArrival(last) && !rows.slice(li + 1).some((r) => r.Canceled)) state = 'running'
+  // (men efter 90 minuter utan ny uppgift räknas det som framme)
+  else if (!rest.length && !isArrival(last) && !rows.slice(li + 1).some((r) => r.Canceled)) state = now - actualOf(last) < 90 * MIN ? 'running' : 'arrived'
   else if (!rest.length) state = rows.slice(li + 1).some((r) => r.Canceled) && !isArrival(last) ? 'canceled' : 'arrived'
   else if (isArrival(last) && !isArrival(rest[0]) && rest[0].LocationSignature === last.LocationSignature) state = 'at_station'
   else state = 'running'
@@ -250,7 +251,7 @@ export function trainStatus(run, position, ctx) {
     delayMinutes: delay,
     partlyCanceled: !allCanceled && rows.some((r) => r.Canceled),
     // Tåget har lämnat sista stationen Trafikverket känner till (utlandet), så mer kommer inte
-    beyondData: state === 'running' && !rest.length,
+    beyondData: !rest.length && !!last && !isArrival(last) && state !== 'canceled',
     reasons,
     possibleReasons: state === 'canceled' || state === 'arrived' ? [] : possibleReasons(rows, li, rest.find((r) => r.LocationSignature !== last?.LocationSignature) || rest[0], delay, ctx.events, now, codeText),
     fetchedAt: iso(ctx.fetchedAt ?? now)

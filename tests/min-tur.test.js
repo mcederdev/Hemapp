@@ -140,6 +140,10 @@ describe('läge för ett tåg', () => {
     expect(s.where).toMatchObject({ kind: 'left', signature: 'Hie' })
     expect(s.next).toBeNull()
     expect(s.delayMinutes).toBe(1)
+    // Tre timmar senare utan nya uppgifter: framme (i Danmark), inte kvar som körande
+    const later = status(rows, now(d, '13:50'))
+    expect(later.state).toBe('arrived')
+    expect(later.beyondData).toBe(true)
   })
 
   it('saknad position: visar senaste station i stället och ingen hastighet', () => {
