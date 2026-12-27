@@ -8,7 +8,7 @@ struct TourPage: View {
     var body: some View {
         @Bindable var model = model
         content
-            .navigationTitle(model.follow.map { "Tåg \($0)" } ?? "Min tur")
+            .navigationTitle((model.follow.map { "Tåg \($0)" } ?? "Min tur") + (model.demo != nil ? " · demo" : ""))
             .navigationDestination(for: Leg.self) { leg in DetailView(leg: leg) }
             .toolbar {
                 if model.follow == nil, let tour = model.tour, tour.trains.count > 1 {
