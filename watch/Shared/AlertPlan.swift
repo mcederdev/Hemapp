@@ -1,6 +1,7 @@
 import Foundation
 
-// Vilka påminnelser som ska finnas: 5 minuter före varje kommande ankomst, enligt beräknad tid (annars tidtabell).
+// Vilka påminnelser som ska finnas: 5 minuter före varje kommande ankomst. Tiden är Trafikverkets beräknade tid,
+// annars tidtabellen flyttad med tågets aktuella försening (minus om det ligger före).
 // Ren logik utan notiser, så att den går att testa. Läggs om efter varje hämtning, så att tiderna följer förseningen.
 struct PlannedAlert: Equatable {
     var id: String
@@ -19,7 +20,7 @@ enum AlertPlan {
         var out: [PlannedAlert] = []
         for stop in s.stops ?? [] {
             if let arr = stop.arrival, arr.actual == nil, !(arr.canceled ?? false), !stop.isCanceled,
-               let time = arr.estimated ?? arr.planned {
+               let time = arr.estimated ?? arr.planned.map({ $0.addingTimeInterval(TimeInterval(s.delayMinutes * 60)) }) {
                 let fire = time.addingTimeInterval(-lead)
                 if fire > now.addingTimeInterval(5), fire < now.addingTimeInterval(12 * 3600) {
                     var body = "Ankomst \(Display.time(time))"

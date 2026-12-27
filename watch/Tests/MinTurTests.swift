@@ -104,6 +104,14 @@ final class AlertPlanTests: XCTestCase {
         XCTAssertEqual(plan.count, 5)
     }
 
+    func testWithoutEstimateTheCurrentDelayMovesTheAlert() {
+        var s = Demo.status(train: "526", scenario: .running, now: now)
+        // Ingen beräknad tid för Stockholm C (ankomst om 230 min). 4 min sent → påminnelse 229 min fram, 3 min före → 222.
+        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 + 4 - 5) * 60))
+        s.delayMinutes = -3
+        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 - 3 - 5) * 60))
+    }
+
     func testStopsAfterMyPartGetNoAlert() {
         let s = Demo.status(train: "526", scenario: .running, now: now)
         let plan = AlertPlan.plan(s, until: "Av", now: now)
