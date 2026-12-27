@@ -41,23 +41,19 @@ struct TourPage: View {
 
     private func trains(_ tour: Tour) -> some View {
         @Bindable var model = model
-        return ScrollView(.vertical) {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(tour.trains.enumerated()), id: \.element.id) { i, leg in
-                    NavigationLink(value: leg) {
-                        NowCard(leg: leg, index: i, count: tour.trains.count, tourDone: tour.state == .done,
-                                fetchedAt: tour.fetchedAt, error: model.error)
-                    }
-                    .buttonStyle(.plain)
-                    .containerRelativeFrame(.vertical)
-                    .clipped()   // ett högt kort får aldrig lägga sig över nästa
-                    .id(leg.id)
+        // Ett kort per skärm, kronan bläddrar. Den inbyggda vertikala sidvyn ger varje kort hela sidan,
+        // så nästa tåg tittar aldrig fram över Hämtat-raden.
+        return TabView(selection: $model.selection) {
+            ForEach(Array(tour.trains.enumerated()), id: \.element.id) { i, leg in
+                NavigationLink(value: leg) {
+                    NowCard(leg: leg, index: i, count: tour.trains.count, tourDone: tour.state == .done,
+                            fetchedAt: tour.fetchedAt, error: model.error)
                 }
+                .buttonStyle(.plain)
+                .tag(Optional(leg.id))
             }
-            .scrollTargetLayout()
         }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $model.selection)
+        .tabViewStyle(.verticalPage)
     }
 }
 
