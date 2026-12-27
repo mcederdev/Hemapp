@@ -51,7 +51,8 @@ final class DisplayTests: XCTestCase {
         XCTAssertEqual(Display.delayText(0), "I tid")
         XCTAssertEqual(Display.delayText(4), "+4 min")
         XCTAssertEqual(Display.delayText(-3), "3 min före")
-        XCTAssertEqual(Display.delayLevel(2), .onTime)
+        XCTAssertEqual(Display.delayLevel(0), .onTime)
+        XCTAssertEqual(Display.delayLevel(1), .late)
         XCTAssertEqual(Display.delayLevel(3), .late)
         XCTAssertEqual(Display.delayLevel(6), .veryLate)
     }

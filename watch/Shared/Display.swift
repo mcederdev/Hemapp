@@ -33,7 +33,7 @@ enum Display {
 
     static func delayLevel(_ minutes: Int) -> DelayLevel {
         if minutes >= 6 { return .veryLate }
-        if minutes >= 3 { return .late }
+        if minutes >= 1 { return .late }   // redan 1 min sent räknas (Magnus)
         if minutes <= -1 { return .early }
         return .onTime
     }
