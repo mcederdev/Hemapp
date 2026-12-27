@@ -68,7 +68,7 @@ struct StateDot: View {
             Image(systemName: icon).foregroundStyle(color)
             if status.state != .canceled, status.delayMinutes != 0 {
                 Text(Display.delayText(status.delayMinutes)).font(.caption2.monospacedDigit())
-                    .foregroundStyle(status.delayMinutes >= 3 ? .orange : .secondary)
+                    .foregroundStyle(status.delayMinutes >= 1 ? .red : .green)
             }
         }
     }
