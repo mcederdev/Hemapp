@@ -9,6 +9,7 @@
 //   push_register { token|null, env } → { ok }                 klockans push-adress från Apple, null = av (bara klocka)
 //   follow      { train | null }      → { ok }                 tåget jag följer, så att servern kan pusha om det (bara klocka)
 //   push_tick                         → { sent }               körs varje minut av pg_cron (x-cron-secret)
+//   ack         { key }               → { ok }                 jag har sett notisen (OK på klockan), så den upprepas inte (bara klocka)
 // Klockan skickar sin token i x-watch-token. Webben skickar sin vanliga inloggning (Authorization).
 //
 // Trafikverkets nyckel ligger som secret TRAFIKVERKET_API_KEY och skrivs aldrig ut eller loggas.
@@ -208,7 +209,9 @@ async function apnsToken() {
   return apnsJwt.jwt
 }
 /** Skickar en notis. Svarar 'ok', 'gone' (adressen gäller inte längre) eller 'fail'. */
-async function apnsSend(device: { push_token: string, push_env: string | null }, alert: { key: string, kind: string, title: string, body: string }) {
+const REPEAT_KINDS = new Set(['stop', 'track'])  // upprepas tills jag trycker OK
+const REPEAT_MAX = 3, REPEAT_EVERY = 55_000      // högst 3 gånger, cirka en gång i minuten
+async function apnsSend(device: { push_token: string, push_env: string | null }, alert: { key: string, kind: string, title: string, subtitle?: string, body: string }) {
   const jwt = await apnsToken()
   if (!jwt) return 'fail'
   const host = device.push_env === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com'
@@ -217,7 +220,7 @@ async function apnsSend(device: { push_token: string, push_env: string | null },
       method: 'POST', signal: AbortSignal.timeout(10000),
       headers: { authorization: `bearer ${jwt}`, 'apns-topic': BUNDLE, 'apns-push-type': 'alert', 'apns-priority': '10',
         'apns-expiration': String(Math.floor(Date.now() / 1000) + 600), 'apns-collapse-id': alert.key.slice(0, 64) },
-      body: JSON.stringify({ aps: { alert: { title: alert.title, body: alert.body }, sound: 'default', 'thread-id': 'mintur', 'interruption-level': 'time-sensitive' }, kind: alert.kind })
+      body: JSON.stringify({ aps: { alert: { title: alert.title, subtitle: alert.subtitle, body: alert.body }, sound: 'default', category: 'MINTUR_ALERT', 'thread-id': 'mintur', 'interruption-level': 'time-sensitive' }, kind: alert.kind, key: alert.key })
     })
     if (r.ok) return 'ok'
     const why = (await r.json().catch(() => ({})))?.reason
@@ -260,10 +263,13 @@ async function pushTick(key: string) {
     state.trains ??= {}; state.sent ??= {}
     const { alerts, memory } = pushAlerts(run, status, { fromSig: ends.fromSig, toSig: ends.toSig, memory: state.trains[memKey], now, name })
     state.trains[memKey] = { ...memory, at: now }
+    state.acked ??= {}
     for (const a of alerts) {
-      if (state.sent[a.key]) continue
+      // Skickad förut: upprepas bara för uppehåll och nytt spår, tills jag har tryckt OK
+      const prev = typeof state.sent[a.key] === 'number' ? { at: state.sent[a.key], n: 1, last: state.sent[a.key] } : state.sent[a.key]
+      if (prev && (state.acked[a.key] || !REPEAT_KINDS.has(a.kind) || prev.n >= REPEAT_MAX || now - prev.last < REPEAT_EVERY)) continue
       const res = await apnsSend(d, a)
-      if (res === 'ok') { state.sent[a.key] = now; sent++; state.ok = true }
+      if (res === 'ok') { state.sent[a.key] = { at: prev?.at ?? now, n: (prev?.n ?? 0) + 1, last: now }; sent++; state.ok = true }
       if (res === 'gone') { d.push_token = null; break }
     }
   }
@@ -272,9 +278,12 @@ async function pushTick(key: string) {
     const state = states.get(d.id)
     if (!state && d.push_token) continue
     const s = state || {}
-    for (const k of Object.keys(s.sent || {})) if (now - s.sent[k] > 86_400_000) delete s.sent[k]
+    for (const k of Object.keys(s.sent || {})) if (now - (s.sent[k]?.at ?? s.sent[k]) > 86_400_000) { delete s.sent[k]; if (s.acked) delete s.acked[k] }
     for (const k of Object.keys(s.trains || {})) if (now - (s.trains[k].at || 0) > 86_400_000) delete s.trains[k]
     const ok = s.ok; delete s.ok
+    // OK från klockan kan ha kommit medan vi räknade: slå ihop med det som ligger i databasen nu
+    const { data: fresh } = await db.from('watch_devices').select('push_state').eq('id', d.id).maybeSingle()
+    s.acked = { ...(s.acked || {}), ...(fresh?.push_state?.acked || {}) }
     await db.from('watch_devices').update({ push_state: s, ...(ok ? { push_ok_at: new Date().toISOString() } : {}), ...(d.push_token ? {} : { push_token: null, push_ok_at: null }) }).eq('id', d.id)
   }
   return { devices: devices.length, sent }
@@ -350,6 +359,17 @@ Deno.serve(async (req) => {
       const { data: cur } = await db.from('watch_devices').select('push_token').eq('id', who.deviceId).maybeSingle()
       // Ny adress: push räknas som fungerande först när Apple har tagit emot en notis till den
       await db.from('watch_devices').update({ push_token: token, push_env: env, ...(cur?.push_token === token ? {} : { push_ok_at: null }) }).eq('id', who.deviceId)
+      return json({ ok: true })
+    }
+
+    if (action === 'ack') {
+      if (who.kind !== 'watch') return fail(403, 'forbidden', 'Bara från klockan')
+      const k = String(body.key || '').slice(0, 200)
+      if (!k) return fail(400, 'bad_key', 'Nyckel saknas')
+      const { data: cur } = await db.from('watch_devices').select('push_state').eq('id', who.deviceId).maybeSingle()
+      const s = cur?.push_state || {}
+      s.acked = { ...(s.acked || {}), [k]: Date.now() }
+      await db.from('watch_devices').update({ push_state: s }).eq('id', who.deviceId)
       return json({ ok: true })
     }
 

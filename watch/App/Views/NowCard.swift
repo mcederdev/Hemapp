@@ -40,8 +40,12 @@ struct StatusBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // Tåg och slutstation på en rad, liten och markerad (rubriken ovanför upprepar inte tågnumret)
             Text(Display.title(train: status.train, destination: status.destination))
-                .font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                .font(.footnote.weight(.bold)).foregroundStyle(.black)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Capsule().fill(.orange))
             Text(Display.headline(status))
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             HStack(spacing: 6) {

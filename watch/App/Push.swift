@@ -50,6 +50,12 @@ enum Push {
         try? await client?.registerPush(token: nil, env: environment)
     }
 
+    /// OK på en notis från servern
+    static func ack(_ key: String) async {
+        guard !key.hasPrefix(StopAlerts.prefix) else { return }   // klockans egna påminnelser finns inte på servern
+        try? await client?.ack(key)
+    }
+
     static func follow(_ train: String?) async {
         try? await client?.follow(train)
     }

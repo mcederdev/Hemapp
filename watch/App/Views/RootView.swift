@@ -19,6 +19,12 @@ struct RootView: View {
                 NavigationStack { PairingView() }
             }
         }
+        .fullScreenCover(item: $model.alert) { info in
+            AlertView(info: info) {
+                model.alert = nil
+                Task { await Push.ack(info.id) }
+            }
+        }
         .task(id: "\(phase == .active)|\(model.pollKey)") {
             guard phase == .active, model.canFetch else { return }
             while !Task.isCancelled {

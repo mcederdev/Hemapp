@@ -37,6 +37,12 @@ struct APIClient: TrainSource {
         _ = try await call(["action": "follow", "train": train ?? NSNull()], as: Ok.self)
     }
 
+    /// Jag har sett notisen (OK), så att servern inte upprepar den
+    func ack(_ key: String) async throws {
+        struct Ok: Decodable { var ok: Bool }
+        _ = try await call(["action": "ack", "key": key], as: Ok.self)
+    }
+
     private func call<T: Decodable>(_ body: [String: Any], as: T.Type) async throws -> T {
         var req = URLRequest(url: baseURL, timeoutInterval: 20)
         req.httpMethod = "POST"

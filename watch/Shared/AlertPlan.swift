@@ -25,7 +25,7 @@ enum AlertPlan {
                 if fire > now.addingTimeInterval(5), fire < now.addingTimeInterval(12 * 3600) {
                     var body = "Ankomst \(Display.time(time))"
                     if let track = stop.track { body += stop.isTrackChanged ? " · nytt spår \(track)" : " · spår \(track)" }
-                    out.append(PlannedAlert(id: "stop|\(s.train)|\(s.date)|\(stop.signature)", fireAt: fire,
+                    out.append(PlannedAlert(id: "local|\(s.train)|\(s.date)|\(stop.signature)", fireAt: fire,
                                             title: "\(stop.name) om 5 min", body: body))
                 }
             }

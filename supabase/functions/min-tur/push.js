@@ -84,6 +84,7 @@ export function pushAlerts(run, status, opts = {}) {
       alerts.push({
         key: `stop|${id}|${arr.LocationSignature}|${planned}`, kind: 'stop',
         title: `${name(arr.LocationSignature)} om ${left} min`,
+        subtitle: [`Tåg ${run.train}`, track ? `spår ${track}` : null].filter(Boolean).join(' · '),
         body: [`Ankomst ${hm(eta)}`, track ? `spår ${track}` : null].filter(Boolean).join(' · ')
       })
     }
@@ -100,6 +101,7 @@ export function pushAlerts(run, status, opts = {}) {
       alerts.push({
         key: `track|${id}|${k}|${track}`, kind: 'track',
         title: `Nytt spår ${track} i ${name(r.LocationSignature)}`,
+        subtitle: `Tåg ${run.train} · spår ${track}`,
         body: `Tåg ${run.train} · ${isArrival(r) ? 'ankomst' : 'avgång'} ${hm(plannedOf(r))} · var spår ${before}`
       })
     }
@@ -113,6 +115,7 @@ export function pushAlerts(run, status, opts = {}) {
       alerts.push({
         key: `delay|${id}|${delay}`, kind: 'delay',
         title: `Tåg ${run.train} nu ${delay} min sent`,
+        subtitle: `Tåg ${run.train}`,
         body: next ? `${next.name} ${hm(T(next.arrival?.estimated || next.departure?.estimated) || (T(next.arrival?.planned || next.departure?.planned) + delay * MIN))}` : (status.reasons?.[0] || '')
       })
       memory.delay = delay

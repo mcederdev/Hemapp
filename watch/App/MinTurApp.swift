@@ -10,12 +10,16 @@ struct MinTurApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = notifications
+        StopAlerts.registerCategory()
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
+                .onAppear { notifications.model = model }
         }
+        // Klockans egen notis (appen stängd): stor station och spår, med OK-knappen under
+        WKNotificationScene(controller: AlertNotificationController.self, category: StopAlerts.category)
     }
 }

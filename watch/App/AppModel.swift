@@ -14,6 +14,7 @@ final class AppModel {
     var loading = false
     var page: Page = .tour
     var selection: String?          // valt tåg i turen (Leg.id), kronan bläddrar
+    var alert: AlertInfo?           // varning som visas över hela skärmen tills jag trycker OK
     private var autoSelected: String?
 
     var follow: String? { didSet { UserDefaults.standard.set(follow, forKey: Store.Key.follow); other = nil; otherError = nil } }
