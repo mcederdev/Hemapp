@@ -59,3 +59,21 @@ Serveradressen ligger i `Config/Server.xcconfig`. Där finns inga nycklar. Trafi
 - `App/` – appen (SwiftUI-vyer och tillstånd)
 - `Shared/` – modeller, tidslogik, demodata, lagring (delas med widgeten i steg 4)
 - `Tests/` – enhetstester
+
+## Push från servern (del 3)
+
+Servern (min-tur, action `push_tick`) körs varje minut av pg_cron för klockor som har skickat en push-adress. Den skickar:
+
+- **Före varje uppehåll**: när tåget passerar driftplatsen som enligt tidtabellen ligger 4–8 min före (t.ex. Mellby före Hässleholm C), räknat från passagen. Annars när beräknad ankomst är 5 min bort.
+- **Nytt spår** vid ett uppehåll som är kvar.
+- **Försening** som har ökat med minst 3 minuter.
+
+För turens tåg gäller bara din del (påstigning till avstigning). Ett tåg du följer manuellt bevakas i högst 12 timmar.
+När servern har levererat en push till klockan lägger klockan inga egna påminnelser, så att de inte kommer dubbelt.
+
+Det här krävs:
+1. En APNs-nyckel (.p8) från developer.apple.com → Certificates, Identifiers & Profiles → Keys → + → Apple Push Notifications service.
+2. I Supabase → Edge Functions → Secrets: `APNS_KEY` (hela innehållet i .p8-filen), `APNS_KEY_ID` (Key ID) och `APNS_TEAM_ID` (3RCV5VJ8HP).
+3. Push Notifications på app-id:t. `MinTur.entitlements` har `aps-environment`, och automatisk signering i Xcode lägger till det.
+
+Byggd från Xcode använder klockan Apples testmiljö (sandbox). Push fungerar inte i simulatorn.

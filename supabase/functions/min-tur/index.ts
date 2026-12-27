@@ -6,12 +6,17 @@
 //   pair_claim  { code, name }        → { token }              klockan byter koden mot en egen token
 //   mine        { date? }             → dagens tåg i min tur    (inloggad eller klocka)
 //   train       { train, date? }      → ett tåg                (inloggad eller klocka)
+//   push_register { token|null, env } → { ok }                 klockans push-adress från Apple, null = av (bara klocka)
+//   follow      { train | null }      → { ok }                 tåget jag följer, så att servern kan pusha om det (bara klocka)
+//   push_tick                         → { sent }               körs varje minut av pg_cron (x-cron-secret)
 // Klockan skickar sin token i x-watch-token. Webben skickar sin vanliga inloggning (Authorization).
 //
 // Trafikverkets nyckel ligger som secret TRAFIKVERKET_API_KEY och skrivs aldrig ut eller loggas.
+// Apples push-nyckel ligger som secrets APNS_KEY (innehållet i .p8-filen), APNS_KEY_ID och APNS_TEAM_ID. Loggas aldrig.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import { tourPlan, tourTrains } from './turregister.js'
 import { groupRuns, pickRun, trainStatus, tourState, legEnds } from './live.js'
+import { pushAlerts } from './push.js'
 
 const TZ = 'Europe/Stockholm'
 const API = 'https://api.trafikinfo.trafikverket.se/v2/data.json'
@@ -136,14 +141,14 @@ function positionFor(positions: any[], date: string) {
 }
 
 // ---- Vem frågar ----
-type Who = { kind: 'user' | 'watch', members: { id: string, household_id: string }[], deviceId?: string }
+type Who = { kind: 'user' | 'watch', members: { id: string, household_id: string }[], deviceId?: string, push?: boolean }
 async function whoIs(req: Request): Promise<Who | null> {
   const watch = req.headers.get('x-watch-token')
   if (watch) {
-    const { data } = await db.from('watch_devices').select('id, member_id, household_id, last_seen_at').eq('token_hash', await sha256(watch)).maybeSingle()
+    const { data } = await db.from('watch_devices').select('id, member_id, household_id, last_seen_at, push_token, push_ok_at').eq('token_hash', await sha256(watch)).maybeSingle()
     if (!data) return null
     if (!data.last_seen_at || Date.now() - Date.parse(data.last_seen_at) > 5 * 60_000) await db.from('watch_devices').update({ last_seen_at: new Date().toISOString() }).eq('id', data.id)
-    return { kind: 'watch', members: [{ id: data.member_id, household_id: data.household_id }], deviceId: data.id }
+    return { kind: 'watch', members: [{ id: data.member_id, household_id: data.household_id }], deviceId: data.id, push: !!(data.push_token && data.push_ok_at) }
   }
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
   if (!token) return null
@@ -187,6 +192,94 @@ async function myLegs(who: Who, date: string) {
   }
 }
 
+// ---- Push via Apple (APNs) ----
+const BUNDLE = 'se.mcederdev.mintur'
+let apnsJwt: { at: number, jwt: string } | null = null
+const b64url = (b: Uint8Array | string) => btoa(typeof b === 'string' ? b : String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+async function apnsToken() {
+  if (apnsJwt && Date.now() - apnsJwt.at < 40 * 60_000) return apnsJwt.jwt
+  const pem = Deno.env.get('APNS_KEY'), kid = Deno.env.get('APNS_KEY_ID'), team = Deno.env.get('APNS_TEAM_ID') || '3RCV5VJ8HP'
+  if (!pem || !kid) return null
+  const der = Uint8Array.from(atob(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')), (c) => c.charCodeAt(0))
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
+  const head = b64url(JSON.stringify({ alg: 'ES256', kid })), claims = b64url(JSON.stringify({ iss: team, iat: Math.floor(Date.now() / 1000) }))
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(`${head}.${claims}`)))
+  apnsJwt = { at: Date.now(), jwt: `${head}.${claims}.${b64url(sig)}` }
+  return apnsJwt.jwt
+}
+/** Skickar en notis. Svarar 'ok', 'gone' (adressen gäller inte längre) eller 'fail'. */
+async function apnsSend(device: { push_token: string, push_env: string | null }, alert: { key: string, kind: string, title: string, body: string }) {
+  const jwt = await apnsToken()
+  if (!jwt) return 'fail'
+  const host = device.push_env === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com'
+  try {
+    const r = await fetch(`https://${host}/3/device/${device.push_token}`, {
+      method: 'POST', signal: AbortSignal.timeout(10000),
+      headers: { authorization: `bearer ${jwt}`, 'apns-topic': BUNDLE, 'apns-push-type': 'alert', 'apns-priority': '10',
+        'apns-expiration': String(Math.floor(Date.now() / 1000) + 600), 'apns-collapse-id': alert.key.slice(0, 64) },
+      body: JSON.stringify({ aps: { alert: { title: alert.title, body: alert.body }, sound: 'default', 'thread-id': 'mintur', 'interruption-level': 'time-sensitive' }, kind: alert.kind })
+    })
+    if (r.ok) return 'ok'
+    const why = (await r.json().catch(() => ({})))?.reason
+    console.error('apns', r.status, why)
+    return r.status === 410 || why === 'BadDeviceToken' || why === 'Unregistered' ? 'gone' : 'fail'
+  } catch {
+    return 'fail'
+  }
+}
+
+/** Varje minut: för varje klocka med push, kolla turens pågående tåg och tåget den följer, och skicka det som är nytt. */
+async function pushTick(key: string) {
+  const { data: devices } = await db.from('watch_devices').select('id, member_id, household_id, push_token, push_env, follow_train, follow_until, push_state').not('push_token', 'is', null)
+  if (!devices?.length) return { devices: 0, sent: 0 }
+  const now = Date.now(), today = localDay(new Date(now))
+  type Watch = { device: any, train: string, date?: string, depLocal?: string, arrLocal?: string }
+  const watches: Watch[] = []
+  for (const d of devices) {
+    const { legs } = await myLegs({ kind: 'watch', members: [{ id: d.member_id, household_id: d.household_id }] }, today)
+    // Bara tåg som går nu: från 30 min före avgång till 3 timmar efter planerad ankomst (förseningar)
+    for (const l of legs) if (now > Date.parse(l.dep) - 30 * 60_000 && now < Date.parse(l.arr) + 3 * 3_600_000) watches.push({ ...l, device: d })
+    if (d.follow_train && d.follow_until && Date.parse(d.follow_until) > now) watches.push({ device: d, train: d.follow_train })
+  }
+  if (!watches.length) return { devices: devices.length, sent: 0 }
+  const trains = [...new Set(watches.map((w) => w.train))]
+  const [st, data] = await Promise.all([loadStatic(key), loadTrains(key, trains, addDays(today, -1), today)])
+  const name = (sig: string) => st.stations[sig]?.name || sig
+  let sent = 0
+  const states = new Map<string, any>()
+  for (const w of watches) {
+    const d = w.device
+    const state = states.get(d.id) ?? structuredClone(d.push_state || {})
+    states.set(d.id, state)
+    if (!d.push_token) continue
+    const run = pickRun(groupRuns(data[w.train].rows), w.date ? { date: w.date, owner: 'SJ', dep: (w as any).depLocal } : {}, now)
+    if (!run) continue
+    const ends = w.date ? legEnds(run, w as any, st.stations) : { fromSig: null, toSig: null }
+    const status = trainStatus(run, positionFor(data[w.train].positions, run.date), { ...st, events: eventCache?.events ?? [], now, fetchedAt: data[w.train].at })
+    const memKey = `${run.train}|${run.date}`
+    state.trains ??= {}; state.sent ??= {}
+    const { alerts, memory } = pushAlerts(run, status, { fromSig: ends.fromSig, toSig: ends.toSig, memory: state.trains[memKey], now, name })
+    state.trains[memKey] = { ...memory, at: now }
+    for (const a of alerts) {
+      if (state.sent[a.key]) continue
+      const res = await apnsSend(d, a)
+      if (res === 'ok') { state.sent[a.key] = now; sent++; state.ok = true }
+      if (res === 'gone') { d.push_token = null; break }
+    }
+  }
+  // Spara läget, glöm det som är äldre än ett dygn
+  for (const d of devices) {
+    const state = states.get(d.id)
+    if (!state && d.push_token) continue
+    const s = state || {}
+    for (const k of Object.keys(s.sent || {})) if (now - s.sent[k] > 86_400_000) delete s.sent[k]
+    for (const k of Object.keys(s.trains || {})) if (now - (s.trains[k].at || 0) > 86_400_000) delete s.trains[k]
+    const ok = s.ok; delete s.ok
+    await db.from('watch_devices').update({ push_state: s, ...(ok ? { push_ok_at: new Date().toISOString() } : {}), ...(d.push_token ? {} : { push_token: null, push_ok_at: null }) }).eq('id', d.id)
+  }
+  return { devices: devices.length, sent }
+}
+
 const statusTime = (l: any) => Date.parse(l.dep || l.status?.startsAt || '') || Infinity
 
 Deno.serve(async (req) => {
@@ -219,6 +312,15 @@ Deno.serve(async (req) => {
       return json({ token })
     }
 
+    // Varje minut från pg_cron: skicka push om tågen
+    if (action === 'push_tick') {
+      const { data: secrets } = await db.from('app_secrets').select('value').eq('name', 'cron_secret').maybeSingle()
+      if (!secrets?.value || req.headers.get('x-cron-secret') !== secrets.value) return fail(401, 'unauthorized', 'Fel nyckel')
+      const key = Deno.env.get('TRAFIKVERKET_API_KEY')
+      if (!key) return fail(500, 'no_key', 'Nyckeln till Trafikverket saknas på servern')
+      return json(await pushTick(key))
+    }
+
     const who = await whoIs(req)
     if (!who) return fail(401, 'unauthorized', 'Inte kopplad eller inte inloggad')
 
@@ -233,6 +335,30 @@ Deno.serve(async (req) => {
       const { error } = await db.from('watch_pair_codes').insert({ member_id: me.id, household_id: me.household_id, code_hash: await hmac(secrets?.value || 'klocka', code), expires_at })
       if (error) return fail(500, 'db', 'Kunde inte skapa en kod')
       return json({ code, expires_at })
+    }
+
+    if (action === 'push_register') {
+      if (who.kind !== 'watch') return fail(403, 'forbidden', 'Bara från klockan')
+      // token null = påminnelserna är avslagna på klockan
+      if (body.token == null) {
+        await db.from('watch_devices').update({ push_token: null, push_ok_at: null }).eq('id', who.deviceId)
+        return json({ ok: true })
+      }
+      const token = String(body.token)
+      if (!/^[0-9a-f]{32,200}$/i.test(token)) return fail(400, 'bad_token', 'Ogiltig push-adress')
+      const env = body.env === 'production' ? 'production' : 'sandbox'
+      const { data: cur } = await db.from('watch_devices').select('push_token').eq('id', who.deviceId).maybeSingle()
+      // Ny adress: push räknas som fungerande först när Apple har tagit emot en notis till den
+      await db.from('watch_devices').update({ push_token: token, push_env: env, ...(cur?.push_token === token ? {} : { push_ok_at: null }) }).eq('id', who.deviceId)
+      return json({ ok: true })
+    }
+
+    if (action === 'follow') {
+      if (who.kind !== 'watch') return fail(403, 'forbidden', 'Bara från klockan')
+      const train = body.train == null ? null : String(body.train)
+      if (train !== null && !/^\d{1,6}$/.test(train)) return fail(400, 'bad_train', 'Tågnumret är bara siffror')
+      await db.from('watch_devices').update({ follow_train: train, follow_until: train ? new Date(Date.now() + 12 * 3_600_000).toISOString() : null }).eq('id', who.deviceId)
+      return json({ ok: true })
     }
 
     const key = Deno.env.get('TRAFIKVERKET_API_KEY')
@@ -268,7 +394,8 @@ Deno.serve(async (req) => {
         }
         legs.sort((a, b) => statusTime(a) - statusTime(b))
       }
-      return json({ date, tours: titles, ...tourState(legs), trains: legs, fetchedAt: new Date().toISOString() })
+      // push: servern har levererat notiser till den här klockan, så klockan behöver inga egna påminnelser
+      return json({ date, tours: titles, ...tourState(legs), trains: legs, fetchedAt: new Date().toISOString(), push: who.push ?? false })
     }
 
     return fail(400, 'action', 'Okänd åtgärd')

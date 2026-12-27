@@ -34,6 +34,10 @@ struct SettingsSection: View {
         @Bindable var model = model
         Section("Inställningar") {
             Toggle("Påminn 5 min före uppehåll", isOn: $model.stopAlerts)
+            if model.stopAlerts {
+                Text(model.serverPush ? "Skickas från servern, också nytt spår och ökad försening" : "Från klockan, efter senaste hämtningen")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             Picker("Demoläge", selection: $model.demo) {
                 Text("Av").tag(DemoScenario?.none)
                 ForEach(DemoScenario.allCases) { s in Text(s.label).tag(DemoScenario?.some(s)) }

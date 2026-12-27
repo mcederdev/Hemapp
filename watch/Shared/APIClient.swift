@@ -25,7 +25,19 @@ struct APIClient: TrainSource {
         return try await call(["action": "pair_claim", "code": code, "name": name], as: Answer.self).token
     }
 
-    private func call<T: Decodable>(_ body: [String: String], as: T.Type) async throws -> T {
+    /// Klockans push-adress från Apple (nil = påminnelserna är avslagna)
+    func registerPush(token: String?, env: String) async throws {
+        struct Ok: Decodable { var ok: Bool }
+        _ = try await call(["action": "push_register", "token": token ?? NSNull(), "env": env], as: Ok.self)
+    }
+
+    /// Tåget jag följer, så att servern pushar om det också (nil = slutar följa)
+    func follow(_ train: String?) async throws {
+        struct Ok: Decodable { var ok: Bool }
+        _ = try await call(["action": "follow", "train": train ?? NSNull()], as: Ok.self)
+    }
+
+    private func call<T: Decodable>(_ body: [String: Any], as: T.Type) async throws -> T {
         var req = URLRequest(url: baseURL, timeoutInterval: 20)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "content-type")

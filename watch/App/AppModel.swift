@@ -20,7 +20,18 @@ final class AppModel {
     var recents: [String] { didSet { UserDefaults.standard.set(recents, forKey: Store.Key.recents) } }
     var demo: DemoScenario? { didSet { UserDefaults.standard.set(demo?.rawValue, forKey: Store.Key.demo); reset() } }
     /// Påminnelse 5 minuter före varje uppehåll (lokal notis, fungerar även när appen inte är framme)
-    var stopAlerts: Bool { didSet { UserDefaults.standard.set(stopAlerts, forKey: Store.Key.stopAlerts); Task { await updateAlerts(askPermission: stopAlerts) } } }
+    var stopAlerts: Bool {
+        didSet {
+            UserDefaults.standard.set(stopAlerts, forKey: Store.Key.stopAlerts)
+            Task {
+                await updateAlerts(askPermission: stopAlerts)
+                if isPaired && demo == nil { if stopAlerts { await Push.register() } else { await Push.turnOff() } }
+            }
+        }
+    }
+    /// Servern skickar påminnelserna som push (se Push.swift). Då lägger klockan inga egna, så att de inte kommer dubbelt.
+    var serverPush: Bool { demo == nil && isPaired && tour?.push == true }
+    private var pushRegistered = false
 
     /// Klockans token från kopplingen, bara i Keychain
     private(set) var token: String? = Keychain.read()
@@ -82,6 +93,11 @@ final class AppModel {
             }
         }
         await updateAlerts()
+        // En gång per start: be Apple om push-adressen och skicka den till servern
+        if demo == nil, isPaired, stopAlerts, !pushRegistered {
+            pushRegistered = true
+            await Push.register()
+        }
     }
 
     /// Tåget som visas på huvudsidan: det jag följer, annars turens pågående tåg
@@ -95,7 +111,7 @@ final class AppModel {
     func updateAlerts(askPermission: Bool = false) async {
         if askPermission { await StopAlerts.requestPermission() }
         let w = watchedStatus
-        await StopAlerts.schedule(w?.status, until: w?.endSig, enabled: stopAlerts && canFetch)
+        await StopAlerts.schedule(w?.status, until: w?.endSig, enabled: stopAlerts && canFetch && !serverPush)
     }
 
     /// Pågående tåg väljs automatiskt, men bara när det byts, så att kronan inte hoppar tillbaka medan man läser
@@ -114,6 +130,7 @@ final class AppModel {
         follow = digits
         recents = ([digits] + recents.filter { $0 != digits }).prefix(5).map { $0 }
         page = .tour   // det följda tåget ersätter huvudsidan
+        if demo == nil && isPaired { Task { await Push.follow(digits) } }
     }
 
     /// Kopplar klockan med koden från webben. Kastar FetchError med text att visa.
@@ -124,6 +141,7 @@ final class AppModel {
         tour = nil; other = nil; error = nil; otherError = nil
         demo = nil
         self.token = token
+        pushRegistered = false
     }
 
     /// Glömmer kopplingen på klockan (ta också bort klockan på webben om den inte redan är borttagen)
@@ -136,7 +154,13 @@ final class AppModel {
         Task { await updateAlerts() }
     }
 
-    func stopFollowing() { follow = nil; page = .tour; Task { await updateAlerts() } }
+    func stopFollowing() {
+        follow = nil; page = .tour
+        Task {
+            await updateAlerts()
+            if demo == nil && isPaired { await Push.follow(nil) }
+        }
+    }
 
     /// Hämtningstid för det som visas: serverns tid, eller sparad tid
     var fetchedAt: Date? { tour?.fetchedAt }

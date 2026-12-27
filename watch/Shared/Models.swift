@@ -117,6 +117,8 @@ struct Tour: Codable, Hashable, Sendable {
     var current: Int?
     var trains: [Leg]
     var fetchedAt: Date?
+    /// Servern har levererat push till klockan, så klockans egna påminnelser behövs inte
+    var push: Bool? = nil
 }
 
 struct ServerError: Codable, Error, Sendable {
