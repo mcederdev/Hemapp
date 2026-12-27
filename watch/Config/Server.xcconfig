@@ -2,5 +2,5 @@
 // Klockans egen token skapas vid kopplingen och sparas bara i klockans Keychain.
 MINTUR_SERVER_URL = https:/$()/bavlvzgtdjhibhqgtkww.supabase.co/functions/v1/min-tur
 
-// Ditt team för signering kan läggas i Local.xcconfig (checkas inte in), t.ex. DEVELOPMENT_TEAM = ABCDE12345
+// Egna lokala inställningar kan läggas i Local.xcconfig (checkas inte in). Teamet är satt i projektet.
 #include? "Local.xcconfig"

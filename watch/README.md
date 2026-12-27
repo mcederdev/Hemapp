@@ -5,22 +5,18 @@ Allt räknas på servern (`supabase/functions/min-tur`). Klockan visar bara svar
 
 ## Det här behöver du
 - En Mac med Xcode 15 eller senare (watchOS 10 SDK)
-- XcodeGen, som skapar Xcode-projektet från `project.yml`: `brew install xcodegen`
 - Ditt Apple-utvecklarkonto (betalt) för att installera på klockan
 
 ## Öppna projektet
+Dubbelklicka på `watch/MinTur.xcodeproj`, eller i Terminal:
 ```sh
-cd watch
-xcodegen          # skapar MinTur.xcodeproj (checkas inte in, går alltid att återskapa)
-open MinTur.xcodeproj
+open watch/MinTur.xcodeproj
 ```
-Kör `xcodegen` igen när filer har lagts till eller tagits bort.
+Projektet är incheckat. Mapparna `App/`, `Shared/` och `Tests/` är synkade med Xcode, så nya filer i dem kommer med automatiskt.
 
 ## Välj team (signering)
-1. I Xcode: välj projektet **MinTur** → target **MinTur** → *Signing & Capabilities*.
-2. Kryssa i *Automatically manage signing* och välj ditt team. Gör samma sak för **MinTurTests**.
-3. Vill du slippa göra om det efter varje `xcodegen`: skapa `Config/Local.xcconfig` med raden
-   `DEVELOPMENT_TEAM = DITTTEAMID` (finns på developer.apple.com → Membership). Filen checkas inte in.
+Projektet använder automatisk signering med ditt team (3RCV5VJ8HP), samma som Otonagi och Comet Road.
+Vill du byta team: välj projektet **MinTur** → target **MinTur** → *Signing & Capabilities*, och gör samma sak för **MinTurTests**.
 
 Bundle-id är `se.mcederdev.mintur`.
 

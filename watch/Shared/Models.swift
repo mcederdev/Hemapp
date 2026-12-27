@@ -42,10 +42,11 @@ struct Stop: Codable, Hashable, Sendable {
 }
 
 struct Place: Codable, Hashable, Sendable {
-    var kind: String
+    var kind: String?         // i "where" (at, near, origin, arrived …). Saknas i "lastReport".
     var signature: String?
     var name: String?
     var at: Date?
+    var activity: String?     // i "lastReport": arrival eller departure
 }
 
 struct PossibleReason: Codable, Hashable, Sendable {
