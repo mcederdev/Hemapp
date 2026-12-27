@@ -114,7 +114,7 @@ struct TimesView: View {
                 .strikethrough(late)
                 .foregroundStyle(late ? .secondary : .primary)
             if late {
-                Text(Display.time(time?.estimated ?? time?.actual)).foregroundStyle(.orange)
+                Text(Display.time(time?.estimated ?? time?.actual)).foregroundStyle(.red)
             }
         }
         .font(.body.monospacedDigit().weight(.semibold))
