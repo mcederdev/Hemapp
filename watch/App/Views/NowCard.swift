@@ -36,16 +36,13 @@ struct NowCard: View {
 /// Själva tåget, används både i turen och för ett annat tåg
 struct StatusBody: View {
     var status: TrainStatus
+    var showTitle = true      // av när raden står uppe bredvid klockan (följt tåg)
     @Environment(\.isLuminanceReduced) private var dimmed
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // Tåg och slutstation på en rad, liten och markerad (rubriken ovanför upprepar inte tågnumret)
-            Text(Display.title(train: status.train, destination: status.destination))
-                .font(.footnote.weight(.bold)).foregroundStyle(.black)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .padding(.horizontal, 7).padding(.vertical, 2)
-                .background(Capsule().fill(.orange))
+            if showTitle { TrainPill(status: status) }
             Text(Display.headline(status))
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             HStack(spacing: 6) {
@@ -140,5 +137,18 @@ struct CountdownView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Tåg och slutstation på en rad, liten och markerad
+struct TrainPill: View {
+    var status: TrainStatus
+
+    var body: some View {
+        Text(Display.title(train: status.train, destination: status.destination))
+            .font(.footnote.weight(.bold)).foregroundStyle(.black)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(Capsule().fill(.orange))
     }
 }

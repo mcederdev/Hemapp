@@ -12,6 +12,10 @@ struct TourPage: View {
             .navigationTitle(model.follow == nil ? "Min tur" + (model.demo != nil ? " · demo" : "") : (model.demo != nil ? "Demo" : ""))
             .navigationDestination(for: Leg.self) { leg in DetailView(leg: leg) }
             .toolbar {
+                // Följt tåg: tåg och slutstation uppe bredvid klockan, där inget scrollar in under
+                if model.follow != nil, let s = model.other {
+                    ToolbarItem(placement: .topBarLeading) { TrainPill(status: s) }
+                }
                 if model.follow == nil, let tour = model.tour, tour.trains.count > 1 {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { showList = true } label: { Image(systemName: "list.bullet") }
@@ -118,7 +122,7 @@ struct FollowedTrainView: View {
                 if let s = model.other {
                     NavigationLink { DetailView(status: s) } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            StatusBody(status: s)
+                            StatusBody(status: s, showTitle: false)
                             FreshnessLine(fetchedAt: s.fetchedAt, error: model.otherError)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
