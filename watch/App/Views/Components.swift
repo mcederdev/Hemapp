@@ -16,8 +16,7 @@ struct DelayBadge: View {
     private var color: Color {
         switch Display.delayLevel(minutes) {
         case .onTime, .early: return .green
-        case .late: return .orange
-        case .veryLate: return .red
+        case .late, .veryLate: return .red   // sen = röd, i tid eller före = grön (Magnus)
         }
     }
 }
