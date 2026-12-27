@@ -147,8 +147,15 @@ struct AheadView: View {
 
     var body: some View {
         if let f = Display.finalArrival(status) {
+            // "om …" står uppe bredvid rubriken, där det finns plats. Nedersta raden dras in från klockans rundade hörn.
             VStack(alignment: .leading, spacing: 1) {
-                Text("Slutstation").font(.caption2).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text("Slutstation").font(.caption2).foregroundStyle(.secondary)
+                    Spacer(minLength: 2)
+                    if f.eta > Date() {
+                        Text("om \(Display.remaining(to: f.eta))").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }
                 HStack(spacing: 4) {
                     Text(f.stop.name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 2)
@@ -159,10 +166,9 @@ struct AheadView: View {
                             .foregroundStyle(f.delay > 0 ? .orange : .green)
                     }
                 }
-                if f.eta > Date() {
-                    Text("om \(Display.remaining(to: f.eta))").font(.caption2).foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 10)
             }
+            .padding(.bottom, 10)
             .padding(.top, 4)
             .accessibilityElement(children: .combine)
         }
