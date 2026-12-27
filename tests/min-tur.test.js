@@ -289,7 +289,7 @@ describe('funktionen min-tur', () => {
     tables = {
       app_secrets: [{ name: 'cron_secret', value: 'peppar' }],
       members: [{ id: 'm-erik', household_id: 'h', user_id: 'u-erik' }, { id: 'm-anna', household_id: 'h', user_id: 'u-anna' }],
-      tour_registers: [{ member_id: 'm-erik', month: '2026-12', tours: [{ name: 'M1L526', dag: 1, days: [28], segments: [{ type: 'tag', s: 428, e: 596, train: '526', from: 'MC', to: 'LP' }] }] }],
+      tour_registers: [{ member_id: 'm-erik', month: '2026-12', tours: [{ name: 'M1L526', dag: 1, days: [28], segments: [{ type: 'tag', s: 428, e: 596, train: '526', from: 'MC', to: 'LP' }, { type: 'tag', s: 620, e: 660, train: '81053', from: 'MC', to: 'DK.KH' }] }] }],
       // Anna (samma hushåll) har ett eget pass. Det ska aldrig komma med i Eriks tur.
       events: [
         { title: 'M1L526', starts_at: '2026-12-28T05:26:00Z', ends_at: '2026-12-28T14:06:00Z', all_day: false, member_id: 'm-erik' },
@@ -320,6 +320,7 @@ describe('funktionen min-tur', () => {
     const r = await call({ action: 'mine' }, web('erik'))
     expect(r.status).toBe(200)
     expect(r.body.tours).toEqual(['M1L526'])
+    // 81053 (tjänstetåg till Köpenhamn) hoppas över
     expect(r.body.trains.map((t) => t.train)).toEqual(['526'])
     expect(r.body.state).toBe('active')
     expect(r.body.trains[0]).toMatchObject({ source: 'turregister', fromName: 'Malmö C', toName: 'Linköping C', dep: '2026-12-28T06:08:00.000Z' })

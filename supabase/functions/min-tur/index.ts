@@ -174,6 +174,8 @@ async function myLegs(who: Who, date: string) {
     titles.push(e.title)
     for (const t of tourTrains(plan)) {
       if (t.depDay !== date && t.arrDay !== date) continue
+      // Tjänstetågen 8xxxx (t.ex. till Köpenhamn) heter något annat hos Trafikverket. De följs med tågnummer i klockan.
+      if (/^8\d{4}$/.test(t.train)) continue
       legs.push({ train: t.train, date: t.depDay, from: t.from, to: t.to, dep: localIso(t.depDay, t.dep), arr: localIso(t.arrDay, t.arr), depLocal: `${t.depDay}T${t.dep}`, arrLocal: `${t.arrDay}T${t.arr}`, source: 'turregister', tour: e.title })
     }
   }
