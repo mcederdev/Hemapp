@@ -30,6 +30,8 @@ struct FreshnessLine: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
             let stale = Freshness.isStale(fetchedAt, now: context.date)
+            // Syns bara när något är fel: gamla uppgifter (över 2 min) eller inget nät
+            if stale || error != nil {
             HStack(spacing: 3) {
                 if error == .offline { Image(systemName: "wifi.slash") }
                 else if stale { Image(systemName: "clock.badge.exclamationmark") }
@@ -38,6 +40,7 @@ struct FreshnessLine: View {
             .font(.caption2.weight(stale ? .semibold : .regular))
             .foregroundStyle(stale || error != nil ? .orange : .secondary)
             .lineLimit(1).minimumScaleFactor(0.7)
+            }
         }
     }
 

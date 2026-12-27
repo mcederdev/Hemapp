@@ -25,14 +25,7 @@ struct NowCard: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            HStack(alignment: .firstTextBaseline) {
-                FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error)
-                Spacer(minLength: 0)
-                if count > 1 {
-                    Text("\(index + 1)/\(count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
-                        .accessibilityLabel("Tåg \(index + 1) av \(count)")
-                }
-            }
+            FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 2)

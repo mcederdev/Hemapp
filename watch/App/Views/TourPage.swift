@@ -42,7 +42,7 @@ struct TourPage: View {
     private func trains(_ tour: Tour) -> some View {
         @Bindable var model = model
         // Ett kort per skärm, kronan bläddrar. Den inbyggda vertikala sidvyn ger varje kort hela sidan,
-        // så nästa tåg tittar aldrig fram över Hämtat-raden.
+        // så nästa tåg tittar aldrig fram i nederkanten.
         return TabView(selection: $model.selection) {
             ForEach(Array(tour.trains.enumerated()), id: \.element.id) { i, leg in
                 NavigationLink(value: leg) {
