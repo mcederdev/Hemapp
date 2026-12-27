@@ -10,7 +10,9 @@ struct OtherTrainPage: View {
             if let nr = model.follow {
                 Section {
                     Label("Följer \(nr) på huvudsidan", systemImage: "eye").font(.footnote)
-                    Button("Sluta följa \(nr)", role: .destructive) { model.stopFollowing() }
+                    Button { model.stopFollowing() } label: {
+                        Label("Tillbaka till min tur", systemImage: "arrow.uturn.backward")
+                    }
                 }
             }
             Section("Följ tåg") {

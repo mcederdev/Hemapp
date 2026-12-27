@@ -91,6 +91,21 @@ enum Display {
         }
     }
 
+    /// Följt tåg: uppehållen efter det som står i rutan (högst `max`), och slutstationen för sig.
+    struct Ahead: Equatable {
+        var later: [Stop]
+        var final: Stop?
+    }
+
+    static func ahead(_ s: TrainStatus, max: Int = 3) -> Ahead {
+        let shown = primary(s)?.stop.signature
+        var list = (s.stops ?? []).filter { !$0.isCanceled && $0.arrival != nil }
+        if s.state == .atStation, let here = s.here?.signature { list.removeAll { $0.signature == here } }
+        if let shown, let i = list.firstIndex(where: { $0.signature == shown }) { list.removeFirst(i + 1) }
+        guard let last = list.last else { return Ahead(later: [], final: nil) }
+        return Ahead(later: Array(list.dropLast().prefix(max)), final: last)
+    }
+
     /// Nedräkning till avgång när tåget står vid en station med resandeutbyte och inte är sent.
     /// Räknar mot den annonserade tiden. Den tekniska visas bara om den är senare.
     struct Countdown: Equatable {
@@ -116,6 +131,12 @@ enum Display {
     }
 
     /// Är tiden sen (minst 1 min efter tidtabellen)?
+    /// "1 h 56 min" eller "23 min"
+    static func remaining(to date: Date, now: Date = .now) -> String {
+        let m = max(0, Int(date.timeIntervalSince(now) / 60))
+        return m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
+    }
+
     static func isLate(_ t: StopTime?) -> Bool {
         guard let planned = t?.planned, let best = t?.estimated ?? t?.actual else { return false }
         return best.timeIntervalSince(planned) >= 60
