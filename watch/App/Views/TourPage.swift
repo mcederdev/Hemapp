@@ -159,11 +159,13 @@ struct AheadView: View {
                 HStack(spacing: 4) {
                     Text(f.stop.name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 2)
+                    // Sen = röd, i tid eller före = grön
+                    let color: Color = f.delay > 0 ? .red : .green
                     Text(Display.time(f.eta)).font(.footnote.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(f.delay > 0 ? .orange : .primary)
+                        .foregroundStyle(color)
                     if f.delay != 0 {
-                        Text(f.delay > 0 ? "+\(f.delay)" : "\(f.delay)").font(.caption2.monospacedDigit())
-                            .foregroundStyle(f.delay > 0 ? .orange : .green)
+                        Text(f.delay > 0 ? "+\(f.delay) min" : "\(f.delay) min").font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(color)
                     }
                 }
                 .padding(.horizontal, 10)
