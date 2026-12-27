@@ -45,13 +45,15 @@ struct StatusBody: View {
             if showTitle { TrainPill(status: status) }
             Text(Display.headline(status))
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            HStack(spacing: 6) {
+            let countdown = Display.countdown(status)
+            // Med nedräkning säger den redan att tåget är i tid, så raden med "I tid" behövs inte (kortet får plats)
+            if countdown == nil { HStack(spacing: 6) {
                 DelayBadge(minutes: status.delayMinutes, state: status.state)
                 if let speed = Display.speed(status), !dimmed {
                     Text(speed).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
-            }
-            if let c = Display.countdown(status) {
+            } }
+            if let c = countdown {
                 CountdownView(countdown: c)
             }
             if let p = Display.primary(status) {
@@ -126,12 +128,15 @@ struct CountdownView: View {
     var countdown: Display.Countdown
 
     var body: some View {
+        // En rad: "Avgår om" och nedräkningen. Den annonserade tiden står redan i rutan under.
         VStack(alignment: .leading, spacing: 0) {
-            Text("Avgår \(Display.time(countdown.advertised)) om").font(.caption2).foregroundStyle(.secondary)
-            // Räknar ner av sig själv, också med skärmen nere (då en gång i minuten)
-            Text(timerInterval: Date()...max(Date(), countdown.advertised), countsDown: true)
-                .font(.system(size: 38, weight: .bold, design: .rounded)).monospacedDigit()
-                .foregroundStyle(.green).lineLimit(1).minimumScaleFactor(0.6)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("Avgår om").font(.caption2).foregroundStyle(.secondary)
+                // Räknar ner av sig själv, också med skärmen nere (då en gång i minuten)
+                Text(timerInterval: Date()...max(Date(), countdown.advertised), countsDown: true)
+                    .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(.green).lineLimit(1).minimumScaleFactor(0.6)
+            }
             if let t = countdown.technical {
                 Text("Teknisk \(Display.time(t))").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
             }
