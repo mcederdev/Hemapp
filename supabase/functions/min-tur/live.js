@@ -193,6 +193,8 @@ export function trainStatus(run, position, ctx) {
   let state
   if (allCanceled || (!rest.length && li < 0 && rows.some((r) => r.Canceled))) state = 'canceled'
   else if (!last) state = 'not_departed'
+  // Trafikverket har bara svenska stationer: lämnade tåget den sista (t.ex. Hyllie mot Köpenhamn) kör det fortfarande
+  else if (!rest.length && !isArrival(last) && !rows.slice(li + 1).some((r) => r.Canceled)) state = 'running'
   else if (!rest.length) state = rows.slice(li + 1).some((r) => r.Canceled) && !isArrival(last) ? 'canceled' : 'arrived'
   else if (isArrival(last) && !isArrival(rest[0]) && rest[0].LocationSignature === last.LocationSignature) state = 'at_station'
   else state = 'running'
@@ -247,6 +249,8 @@ export function trainStatus(run, position, ctx) {
     stops: upcoming.map(publicStop),
     delayMinutes: delay,
     partlyCanceled: !allCanceled && rows.some((r) => r.Canceled),
+    // Tåget har lämnat sista stationen Trafikverket känner till (utlandet), så mer kommer inte
+    beyondData: state === 'running' && !rest.length,
     reasons,
     possibleReasons: state === 'canceled' || state === 'arrived' ? [] : possibleReasons(rows, li, rest.find((r) => r.LocationSignature !== last?.LocationSignature) || rest[0], delay, ctx.events, now, codeText),
     fetchedAt: iso(ctx.fetchedAt ?? now)

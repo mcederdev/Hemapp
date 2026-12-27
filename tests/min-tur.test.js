@@ -130,6 +130,18 @@ describe('läge för ett tåg', () => {
     expect(s.possibleReasons).toEqual([])
   })
 
+  it('lämnat sista svenska stationen mot Köpenhamn: kör fortfarande, inget nästa uppehåll', () => {
+    const d = '2026-12-27'
+    const row = (kind, sig, hm, extra = {}) => ({ AdvertisedTrainIdent: '1053', ScheduledDepartureDateTime: `${d}T00:00:00.000+01:00`, InformationOwner: 'Skånetrafiken', ActivityType: kind, LocationSignature: sig, AdvertisedTimeAtLocation: at(d, hm), ToLocation: [{ LocationName: 'Dk.kh' }], ...extra })
+    const rows = [row('Avgang', 'M', '10:30', { TimeAtLocation: at(d, '10:31') }), row('Ankomst', 'Hie', '10:38', { TimeAtLocation: at(d, '10:39') }), row('Avgang', 'Hie', '10:40', { TimeAtLocation: at(d, '10:41') })]
+    const s = status(rows, now(d, '10:50'))
+    expect(s.state).toBe('running')
+    expect(s.beyondData).toBe(true)
+    expect(s.where).toMatchObject({ kind: 'left', signature: 'Hie' })
+    expect(s.next).toBeNull()
+    expect(s.delayMinutes).toBe(1)
+  })
+
   it('saknad position: visar senaste station i stället och ingen hastighet', () => {
     const rows = run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') } })
     const s = status(rows, now('2026-12-28', '07:12'), null)
