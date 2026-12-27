@@ -35,10 +35,11 @@ xcodebuild test -project MinTur.xcodeproj -scheme MinTur -destination 'platform=
 2. Slå på utvecklarläget på klockan: *Inställningar → Integritet och säkerhet → Utvecklarläge*. Klockan startar om.
 3. Välj din klocka som mål i Xcode och tryck ▶︎. Första gången kan det ta några minuter.
 
-## Koppla klockan (steg 2)
+## Koppla klockan
 1. Logga in i Hemappen på webben → **Familj → Apple Watch → Koppla klocka**. Du får en sexsiffrig kod som gäller i 5 minuter.
-2. Skriv koden i klockappen. Klockan får en egen token som sparas i klockans Keychain. Den kan bara läsa tåguppgifter och din tur.
+2. Tryck **Ange kod** i klockappen och skriv koden. Klockan får en egen token som sparas i klockans Keychain. Den kan bara läsa tåguppgifter och din tur.
 3. På webben ser du kopplade klockor och kan ta bort dem. En borttagen klocka visar kopplingen igen.
+4. Under Inställningar på klockan finns **Koppla från klockan**.
 
 ## Skärmar
 - **Min tur**: ett tåg per skärm i turens ordning. Det pågående tåget väljs automatiskt, och kronan bläddrar. Knappen uppe till vänster visar hela turen.

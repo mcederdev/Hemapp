@@ -40,6 +40,9 @@ struct SettingsSection: View {
             }
             Text(model.demo == nil ? "Riktiga tåg från Trafikverket" : "Påhittade tåg, inget hämtas")
                 .font(.caption2).foregroundStyle(.secondary)
+            if model.isPaired {
+                Button("Koppla från klockan", role: .destructive) { model.unpair() }
+            }
         }
     }
 }

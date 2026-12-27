@@ -118,3 +118,21 @@ final class AlertPlanTests: XCTestCase {
         XCTAssertTrue(AlertPlan.plan(s, now: now).isEmpty)
     }
 }
+
+// Serverns felsvar blir rätt fel i appen (401 visar kopplingen igen)
+final class APIClientTests: XCTestCase {
+    func testErrorMapping() {
+        XCTAssertEqual(APIClient.error(status: 401, data: Data(#"{"error":"unauthorized","message":"Inte kopplad eller inte inloggad"}"#.utf8)), .unauthorized)
+        XCTAssertEqual(APIClient.error(status: 404, data: Data(#"{"error":"not_found","message":"Tåg 99999 hittades inte i går eller i dag"}"#.utf8)), .notFound("Tåg 99999 hittades inte i går eller i dag"))
+        XCTAssertEqual(APIClient.error(status: 400, data: Data(#"{"error":"wrong_code","message":"Fel kod"}"#.utf8)), .server("Fel kod"))
+        XCTAssertEqual(APIClient.error(status: 502, data: Data()), .server("Servern svarade 502"))
+    }
+
+    func testDecodesMineResponseWithoutTrains() throws {
+        let json = #"{"date":"2026-12-27","tours":["M1LR09"],"state":"none","current":null,"trains":[],"fetchedAt":"2026-12-27T13:30:00.000Z"}"#
+        let t = try JSON.decoder.decode(Tour.self, from: Data(json.utf8))
+        XCTAssertEqual(t.state, TourState.none)
+        XCTAssertEqual(t.tours, ["M1LR09"])
+        XCTAssertTrue(t.trains.isEmpty)
+    }
+}

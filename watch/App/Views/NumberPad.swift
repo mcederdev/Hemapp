@@ -2,6 +2,8 @@ import SwiftUI
 
 // Sifferknappsats för tågnummer: bara siffror, stora knappar (Fitts), högst 6 siffror.
 struct NumberPad: View {
+    var placeholder = "Tågnummer"
+    var maxDigits = 6
     var done: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var digits = ""
@@ -10,7 +12,7 @@ struct NumberPad: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(digits.isEmpty ? "Tågnummer" : digits)
+            Text(digits.isEmpty ? placeholder : digits)
                 .font(digits.isEmpty ? .footnote : .title3.monospacedDigit().weight(.semibold))
                 .foregroundStyle(digits.isEmpty ? .secondary : .primary)
                 .frame(maxWidth: .infinity, minHeight: 22)
@@ -29,7 +31,7 @@ struct NumberPad: View {
             switch key {
             case "⌫": if !digits.isEmpty { digits.removeLast() }
             case "OK": done(digits); dismiss()
-            default: if digits.count < 6 { digits.append(key) }
+            default: if digits.count < maxDigits { digits.append(key) }
             }
         } label: {
             Group {

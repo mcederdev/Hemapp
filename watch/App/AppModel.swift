@@ -22,8 +22,9 @@ final class AppModel {
     /// Påminnelse 5 minuter före varje uppehåll (lokal notis, fungerar även när appen inte är framme)
     var stopAlerts: Bool { didSet { UserDefaults.standard.set(stopAlerts, forKey: Store.Key.stopAlerts); Task { await updateAlerts(askPermission: stopAlerts) } } }
 
-    /// Kopplad klocka (steg 2: token i Keychain)
-    var isPaired: Bool { false }
+    /// Klockans token från kopplingen, bara i Keychain
+    private(set) var token: String? = Keychain.read()
+    var isPaired: Bool { token != nil }
     var canFetch: Bool { demo != nil || isPaired }
     /// Ändras när något som styr hämtningen ändras, så att hämtningen startar om direkt
     var pollKey: String { "\(demo?.rawValue ?? "live")|\(follow ?? "")|\(isPaired)" }
@@ -47,6 +48,7 @@ final class AppModel {
 
     var source: TrainSource? {
         if let demo { return DemoSource(scenario: demo) }
+        if let token, let url = APIClient.configuredURL { return APIClient(baseURL: url, token: token) }
         return nil
     }
 
@@ -62,6 +64,7 @@ final class AppModel {
             if demo == nil { Store.save(t, key: Store.Key.tour) }
             selectCurrent()
         } catch let e as FetchError {
+            if e == .unauthorized { unpair(); return }   // borttagen på webben: visa kopplingen igen
             error = e
         } catch {
             self.error = .offline
@@ -111,6 +114,26 @@ final class AppModel {
         follow = digits
         recents = ([digits] + recents.filter { $0 != digits }).prefix(5).map { $0 }
         page = .tour   // det följda tåget ersätter huvudsidan
+    }
+
+    /// Kopplar klockan med koden från webben. Kastar FetchError med text att visa.
+    func pair(code: String, name: String) async throws {
+        guard let url = APIClient.configuredURL else { throw FetchError.server("Serveradressen saknas i appen") }
+        let token = try await APIClient(baseURL: url, token: nil).pair(code: code, name: name)
+        guard Keychain.save(token) else { throw FetchError.server("Kunde inte spara kopplingen") }
+        tour = nil; other = nil; error = nil; otherError = nil
+        demo = nil
+        self.token = token
+    }
+
+    /// Glömmer kopplingen på klockan (ta också bort klockan på webben om den inte redan är borttagen)
+    func unpair() {
+        Keychain.delete()
+        token = nil
+        tour = nil; other = nil
+        Store.save(Optional<Tour>.none, key: Store.Key.tour)
+        Store.save(Optional<TrainStatus>.none, key: Store.Key.other)
+        Task { await updateAlerts() }
     }
 
     func stopFollowing() { follow = nil; page = .tour; Task { await updateAlerts() } }
