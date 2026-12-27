@@ -70,6 +70,14 @@ enum Demo {
         ]
         s.stops = upcoming
         s.next = upcoming[0]
+        // Passerade: Malmö C och Lund C, med verklig tid
+        func gone(_ sig: String, _ name: String, arr: Double?, dep: Double, late: Double, track: String) -> Stop {
+            Stop(signature: sig, name: name,
+                 arrival: arr.map { StopTime(planned: t(now, $0), estimated: nil, actual: t(now, $0 + late), canceled: false) },
+                 departure: StopTime(planned: t(now, dep), estimated: nil, actual: t(now, dep + late), canceled: false),
+                 track: track, trackChanged: false, canceled: false, kind: nil)
+        }
+        s.passedStops = [gone("M", "Malmö C", arr: nil, dep: -40, late: 1, track: "2b"), gone("Lu", "Lund C", arr: -30, dep: -28, late: 2, track: "1")]
         switch scenario {
         case .running, .stale, .offline, .noTour, .done: break
         case .trackChange:
@@ -78,12 +86,13 @@ enum Demo {
         case .atStation:
             s.state = .atStation; s.speed = 0; s.delayMinutes = 1; s.reasons = []; s.possibleReasons = []
             s.place = Place(kind: "at", signature: "Lu", name: "Lund C", at: nil)
+            s.passedStops = Array(s.passedStops?.prefix(1) ?? [])
             s.here = stop("Lu", "Lund C", arr: t(now, -1), dep: t(now, 1), est: 1, track: "1", actualArr: true)
         case .notDeparted:
             s.state = .notDeparted; s.speed = nil; s.delayMinutes = 0; s.reasons = []; s.possibleReasons = []; s.lastReport = nil
             s.place = Place(kind: "origin", signature: "M", name: "Malmö C", at: nil)
             s.next = stop("M", "Malmö C", arr: nil, dep: t(now, 12), track: "2b")
-            s.stops = [s.next!] + upcoming
+            s.stops = [s.next!] + upcoming; s.passedStops = []
         case .canceled:
             s.state = .canceled; s.speed = nil; s.delayMinutes = 0; s.next = nil; s.stops = []
             s.reasons = ["Inställt", "Personalbrist"]; s.possibleReasons = []; s.place = nil

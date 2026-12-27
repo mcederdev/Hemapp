@@ -166,6 +166,19 @@ final class FinalArrivalTests: XCTestCase {
     }
 }
 
+// Passerade uppehåll avkodas, och saknas de (äldre server) blir det nil
+final class PassedStopsTests: XCTestCase {
+    func testDecodesPassedStopsAndToleratesMissing() throws {
+        let s = Demo.status(train: "526", scenario: .running, now: Date(timeIntervalSince1970: 1_798_000_000))
+        XCTAssertEqual(s.passedStops?.map(\.name), ["Malmö C", "Lund C"])
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        var old = s; old.passedStops = nil
+        XCTAssertNil(try dec.decode(TrainStatus.self, from: enc.encode(old)).passedStops)
+        XCTAssertEqual(try dec.decode(TrainStatus.self, from: enc.encode(s)).passedStops?.count, 2)
+    }
+}
+
 // Serverns felsvar blir rätt fel i appen (401 visar kopplingen igen)
 final class APIClientTests: XCTestCase {
     func testErrorMapping() {

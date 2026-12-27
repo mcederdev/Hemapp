@@ -57,6 +57,8 @@ describe('läge för ett tåg', () => {
     expect(s.next).toMatchObject({ name: 'Hässleholm C', kind: 'arrival', track: '3', trackChanged: false })
     expect(s.delayMinutes).toBe(1)
     expect(s.stops.map((x) => x.name)).toEqual(['Hässleholm C', 'Alvesta', 'Linköping C', 'Stockholm C'])
+    expect(s.passedStops.length).toBeGreaterThan(0)
+    expect(s.passedStops.map((x) => x.name)).not.toContain('Hässleholm C')
   })
 
   it('driftplats utan resandeutbyte (Mellby): "passerade" med tid och försening, men inte som uppehåll', () => {

@@ -80,11 +80,12 @@ struct TrainStatus: Codable, Hashable, Sendable {
     var reasons: [String]?
     var possibleReasons: [PossibleReason]?
     var fetchedAt: Date?
+    var passedStops: [Stop]? = nil   // uppehåll tåget redan har lämnat (äldre server: saknas)
 
     enum CodingKeys: String, CodingKey {
         case train, date, owner, origin, destination, startsAt, endsAt, state
         case place = "where"
-        case lastReport, speed, positionAt, here, next, stops, delayMinutes, partlyCanceled, beyondData, reasons, possibleReasons, fetchedAt
+        case lastReport, speed, positionAt, here, next, stops, delayMinutes, partlyCanceled, beyondData, reasons, possibleReasons, fetchedAt, passedStops
     }
 }
 
