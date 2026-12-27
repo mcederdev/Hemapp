@@ -44,7 +44,8 @@ xcodebuild test -project MinTur.xcodeproj -scheme MinTur -destination 'platform=
 - **Min tur**: ett tåg per skärm i turens ordning. Det pågående tåget väljs automatiskt, och kronan bläddrar. Knappen uppe till vänster visar hela turen.
 - **Nu**: tågnummer och slutstation, var tåget är, försening, nästa uppehåll med tid och stort spårnummer. Ändrat spår visas i orange med texten "Nytt spår".
 - **Detaljer** (tryck på tåget): kommande uppehåll med spår, annonserad orsak och möjlig orsak.
-- **Annat tåg** (svep åt vänster): följ valfritt tågnummer, senaste valen och inställningar.
+- **Annat tåg** (svep åt vänster): ange tågnummer med sifferknappar eller välj ett av de senaste. Det följda tåget ersätter turen på huvudsidan tills du trycker *Tillbaka till min tur*. Här finns också inställningarna.
+- **Påminnelse**: 5 minuter före varje kommande ankomst (beräknad tid) kommer en notis med station, tid och spår. Den läggs om vid varje hämtning. Stängs av under Inställningar.
 
 ## Uppdatering
 - Var 15:e sekund när appen är framme, annars inget. Hämtar direkt när du lyfter handleden.

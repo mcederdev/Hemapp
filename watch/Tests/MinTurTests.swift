@@ -89,3 +89,32 @@ final class DisplayTests: XCTestCase {
         do { _ = try await DemoSource(scenario: .offline).tour(); XCTFail() } catch { XCTAssertEqual(error as? FetchError, .offline) }
     }
 }
+
+// Påminnelser 5 minuter före uppehåll
+final class AlertPlanTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 1_798_000_000)
+
+    func testOneAlertPerUpcomingArrivalFiveMinutesBeforeEstimatedTime() {
+        let s = Demo.status(train: "526", scenario: .running, now: now)
+        let plan = AlertPlan.plan(s, now: now)
+        // Hässleholm kommer om 3 min (+4 sent = 7 min) → påminnelse om 2 min
+        XCTAssertEqual(plan.first?.title, "Hässleholm C om 5 min")
+        XCTAssertEqual(plan.first?.fireAt, now.addingTimeInterval(2 * 60))
+        XCTAssertTrue(plan.first?.body.contains("spår 3") ?? false)
+        XCTAssertEqual(plan.count, 5)
+    }
+
+    func testStopsAfterMyPartGetNoAlert() {
+        let s = Demo.status(train: "526", scenario: .running, now: now)
+        let plan = AlertPlan.plan(s, until: "Av", now: now)
+        XCTAssertEqual(plan.map(\.title), ["Hässleholm C om 5 min", "Alvesta om 5 min"])
+    }
+
+    func testNothingForArrivedOrCanceledTrain() {
+        var s = Demo.status(train: "526", scenario: .running, now: now)
+        s.state = .arrived
+        XCTAssertTrue(AlertPlan.plan(s, now: now).isEmpty)
+        s.state = .canceled
+        XCTAssertTrue(AlertPlan.plan(s, now: now).isEmpty)
+    }
+}

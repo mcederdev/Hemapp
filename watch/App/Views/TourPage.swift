@@ -8,10 +8,10 @@ struct TourPage: View {
     var body: some View {
         @Bindable var model = model
         content
-            .navigationTitle("Min tur")
+            .navigationTitle(model.follow.map { "Tåg \($0)" } ?? "Min tur")
             .navigationDestination(for: Leg.self) { leg in DetailView(leg: leg) }
             .toolbar {
-                if let tour = model.tour, tour.trains.count > 1 {
+                if model.follow == nil, let tour = model.tour, tour.trains.count > 1 {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { showList = true } label: { Image(systemName: "list.bullet") }
                             .accessibilityLabel("Hela turen")
@@ -24,7 +24,9 @@ struct TourPage: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let tour = model.tour {
+        if let nr = model.follow {
+            FollowedTrainView(number: nr)
+        } else if let tour = model.tour {
             switch tour.state {
             case .none:
                 NoTourView(tours: tour.tours, error: model.error, fetchedAt: tour.fetchedAt)
@@ -100,6 +102,39 @@ struct NoTourView: View {
                 FreshnessLine(fetchedAt: fetchedAt, error: error)
             }
             .padding(.horizontal, 4)
+        }
+    }
+}
+
+/// Ett tåg jag valt att följa. Ersätter turen på huvudsidan tills jag slutar följa det.
+struct FollowedTrainView: View {
+    @Environment(AppModel.self) private var model
+    var number: String
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                if let s = model.other {
+                    NavigationLink { DetailView(status: s) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            StatusBody(status: s)
+                            FreshnessLine(fetchedAt: s.fetchedAt, error: model.otherError)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else if let e = model.otherError {
+                    MessageView(icon: "exclamationmark.triangle", title: e.text, text: "Försöker igen var 15:e sekund.")
+                } else {
+                    LoadingView()
+                }
+                Button { model.stopFollowing() } label: {
+                    Label("Tillbaka till min tur", systemImage: "arrow.uturn.backward")
+                }
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 2)
         }
     }
 }

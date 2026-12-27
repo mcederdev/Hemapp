@@ -93,6 +93,7 @@ struct Leg: Codable, Hashable, Identifiable, Sendable {
     var date: String
     var fromName: String?
     var toName: String?
+    var toSig: String?        // där min del av tåget slutar (Trafikverkets signatur)
     var dep: Date?
     var arr: Date?
     var tour: String?

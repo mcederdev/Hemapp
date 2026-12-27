@@ -1,0 +1,36 @@
+import Foundation
+
+// Vilka påminnelser som ska finnas: 5 minuter före varje kommande ankomst, enligt beräknad tid (annars tidtabell).
+// Ren logik utan notiser, så att den går att testa. Läggs om efter varje hämtning, så att tiderna följer förseningen.
+struct PlannedAlert: Equatable {
+    var id: String
+    var fireAt: Date
+    var title: String
+    var body: String
+}
+
+enum AlertPlan {
+    static let lead: TimeInterval = 5 * 60
+    static let maxCount = 20
+
+    /// until: signaturen där min del av tåget slutar. Uppehåll efter den får ingen påminnelse.
+    static func plan(_ s: TrainStatus?, until endSig: String? = nil, now: Date = .now) -> [PlannedAlert] {
+        guard let s, s.state == .running || s.state == .atStation || s.state == .notDeparted else { return [] }
+        var out: [PlannedAlert] = []
+        for stop in s.stops ?? [] {
+            if let arr = stop.arrival, arr.actual == nil, !(arr.canceled ?? false), !stop.isCanceled,
+               let time = arr.estimated ?? arr.planned {
+                let fire = time.addingTimeInterval(-lead)
+                if fire > now.addingTimeInterval(5), fire < now.addingTimeInterval(12 * 3600) {
+                    var body = "Ankomst \(Display.time(time))"
+                    if let track = stop.track { body += stop.isTrackChanged ? " · nytt spår \(track)" : " · spår \(track)" }
+                    out.append(PlannedAlert(id: "stop|\(s.train)|\(s.date)|\(stop.signature)", fireAt: fire,
+                                            title: "\(stop.name) om 5 min", body: body))
+                }
+            }
+            if let endSig, stop.signature == endSig { break }
+            if out.count >= maxCount { break }
+        }
+        return out
+    }
+}

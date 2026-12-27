@@ -22,5 +22,6 @@ enum Store {
         static let follow = "followTrain"
         static let recents = "recentTrains"
         static let demo = "demoScenario"
+        static let stopAlerts = "stopAlerts"
     }
 }
