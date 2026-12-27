@@ -73,14 +73,16 @@ struct PrimaryBox: View {
     var body: some View {
         HStack(alignment: .top, spacing: 4) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(primary.title).font(.caption2).foregroundStyle(.secondary)
+                Text(primary.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 Text(primary.stop.name).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
                 TimesView(time: primary.time)
             }
+            .layoutPriority(1)   // station och tider går före spårrubriken på små klockor
             Spacer(minLength: 2)
             if let track = primary.stop.track {
                 VStack(spacing: -2) {
                     Text(primary.stop.isTrackChanged ? "Nytt spår" : "Spår").font(.caption2.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.6)
                     Text(track)
                         .font(.system(size: trackSize, weight: .bold, design: .rounded))
                         .minimumScaleFactor(0.5).lineLimit(1)
@@ -110,6 +112,7 @@ struct TimesView: View {
             }
         }
         .font(.body.monospacedDigit().weight(.semibold))
+        .lineLimit(1).minimumScaleFactor(0.8)   // båda tiderna ska alltid synas hela
         .accessibilityLabel(late ? "Tidtabell \(Display.time(time?.planned)), beräknad \(Display.time(time?.estimated ?? time?.actual))" : "Klockan \(Display.time(time?.planned))")
     }
 }
