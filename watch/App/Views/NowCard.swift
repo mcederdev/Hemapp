@@ -152,7 +152,7 @@ struct TrainPill: View {
     var body: some View {
         Text(Display.title(train: status.train, destination: status.destination))
             .font(.footnote.weight(.bold)).foregroundStyle(.black)
-            .lineLimit(1).minimumScaleFactor(0.6)
+            .lineLimit(1).minimumScaleFactor(0.55).truncationMode(.tail)
             .padding(.horizontal, 7).padding(.vertical, 2)
             .background(Capsule().fill(.orange))
     }

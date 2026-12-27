@@ -9,12 +9,12 @@ struct TourPage: View {
         @Bindable var model = model
         content
             // Följer jag ett tåg står tågnumret redan i kortet, så rubriken blir tom (eller bara "Demo")
-            .navigationTitle(model.follow == nil ? "Min tur" + (model.demo != nil ? " · demo" : "") : (model.demo != nil ? "Demo" : ""))
+            .navigationTitle(model.follow == nil ? "Min tur" + (model.demo != nil ? " · demo" : "") : "")
             .navigationDestination(for: Leg.self) { leg in DetailView(leg: leg) }
             .toolbar {
                 // Följt tåg: tåg och slutstation uppe bredvid klockan, där inget scrollar in under
                 if model.follow != nil, let s = model.other {
-                    ToolbarItem(placement: .topBarLeading) { TrainPill(status: s) }
+                    ToolbarItem(placement: .topBarLeading) { TrainPill(status: s).frame(maxWidth: 112, alignment: .leading) }
                 }
                 if model.follow == nil, let tour = model.tour, tour.trains.count > 1 {
                     ToolbarItem(placement: .topBarLeading) {
