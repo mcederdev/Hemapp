@@ -47,6 +47,7 @@ struct Place: Codable, Hashable, Sendable {
     var name: String?
     var at: Date?
     var activity: String?     // i "lastReport": arrival eller departure
+    var delayMinutes: Int?    // i "where" när kind är passed (driftplats som Mellby)
 }
 
 struct PossibleReason: Codable, Hashable, Sendable {

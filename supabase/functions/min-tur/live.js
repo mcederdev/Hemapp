@@ -13,6 +13,9 @@ const actualOf = (r) => T(r.TimeAtLocationWithSeconds || r.TimeAtLocation)
 const plannedOf = (r) => T(r.AdvertisedTimeAtLocation)
 const estimatedOf = (r) => T(r.EstimatedTimeAtLocation)
 const isArrival = (r) => r.ActivityType === 'Ankomst'
+// Driftplatser utan resandeutbyte (t.ex. Mellby, Vätteryd) kommer med Advertised: false. De visas inte som uppehåll,
+// men deras tider säger var tåget senast passerade.
+const advertised = (r) => r.Advertised !== false
 const day = (s) => String(s || '').slice(0, 10)
 const minutes = (ms) => Math.trunc(ms / MIN)
 
@@ -33,11 +36,21 @@ export function parsePoint(text) {
 // Samma nummer kan finnas hos flera bolag (t.ex. pendeltåg), och nattåg har gårdagens avgångsdag.
 export function groupRuns(rows) {
   const runs = new Map()
+  const passages = []
   for (const r of rows || []) {
     if ((r.TypeOfTraffic || []).some((t) => /buss|taxi/i.test(t?.Description || ''))) continue
+    if (!advertised(r)) { passages.push(r); continue }
     const key = `${r.AdvertisedTrainIdent}|${day(r.ScheduledDepartureDateTime)}|${r.InformationOwner || ''}`
     if (!runs.has(key)) runs.set(key, [])
     runs.get(key).push(r)
+  }
+  // Driftplatserna saknar ibland informationsägare: de hamnar i körningen med samma tåg och dag vars tider de ligger inom
+  for (const r of passages) {
+    const t = plannedOf(r)
+    const hit = [...runs.entries()].find(([k, list]) => k.startsWith(`${r.AdvertisedTrainIdent}|${day(r.ScheduledDepartureDateTime)}|`)
+      && (!r.InformationOwner || k.endsWith(`|${r.InformationOwner}`))
+      && t >= Math.min(...list.map(plannedOf)) && t <= Math.max(...list.map(plannedOf)))
+    if (hit) hit[1].push(r)
   }
   return [...runs.entries()].map(([key, list]) => {
     list.sort((a, b) => plannedOf(a) - plannedOf(b) || (isArrival(a) ? -1 : 1))
@@ -64,7 +77,7 @@ export function pickRun(runs, want = {}, now = Date.now()) {
   if (!list.length) return null
   if (want.dep) {
     const [d, hm] = want.dep.split('T')
-    const score = (run) => Math.min(...run.rows.filter((r) => !isArrival(r) && day(r.AdvertisedTimeAtLocation) === d)
+    const score = (run) => Math.min(...run.rows.filter((r) => advertised(r) && !isArrival(r) && day(r.AdvertisedTimeAtLocation) === d)
       .map((r) => Math.abs(localMinutes(r.AdvertisedTimeAtLocation) - toMinutes(hm))), Infinity)
     const best = [...list].sort((a, b) => score(a) - score(b))[0]
     if (score(best) <= 10) return best
@@ -180,7 +193,8 @@ export function trainStatus(run, position, ctx) {
   const now = ctx.now ?? Date.now()
   const name = (sig) => ctx.stations?.[sig]?.name || sig
   const codeText = (c) => ctx.codes?.[c] || GROUP[String(c || '')[0]] || 'Okänd orsakskod'
-  const rows = run.rows
+  const all = run.rows
+  const rows = all.filter(advertised)
   const stops = stopsOf(rows, name)
   const li = lastActualIndex(rows)
   const last = li >= 0 ? rows[li] : null
@@ -189,6 +203,8 @@ export function trainStatus(run, position, ctx) {
   const ends = [...(rows.at(-1)?.ToLocation || rows[0]?.ToLocation || [])].sort((a, b) => (a.Order ?? 0) - (b.Order ?? 0)).map((l) => l.LocationName)
   const starts = [...(rows[0]?.FromLocation || [])].sort((a, b) => (a.Order ?? 0) - (b.Order ?? 0)).map((l) => l.LocationName)
   const pos = positionInfo(position, ctx.stations, now)
+  // Senaste passagen över huvud taget, också vid driftplatser som inte annonseras
+  const passed = all.filter((r) => Number.isFinite(actualOf(r))).sort((a, b) => actualOf(a) - actualOf(b)).at(-1) || null
 
   let state
   if (allCanceled || (!rest.length && li < 0 && rows.some((r) => r.Canceled))) state = 'canceled'
@@ -203,6 +219,7 @@ export function trainStatus(run, position, ctx) {
   // Försening: senaste verkliga tid, nästa prognos, och om tåget redan borde ha varit vid nästa uppehåll
   const first = rest[0]
   let ms = last ? actualOf(last) - plannedOf(last) : 0
+  if (last && passed && actualOf(passed) > actualOf(last) && Number.isFinite(plannedOf(passed))) ms = actualOf(passed) - plannedOf(passed)
   if (state === 'not_departed' && first) {
     if (Number.isFinite(estimatedOf(first))) ms = estimatedOf(first) - plannedOf(first)
     if (now > plannedOf(first)) ms = Math.max(ms, now - plannedOf(first))
@@ -231,6 +248,9 @@ export function trainStatus(run, position, ctx) {
 
   let where = null
   if (state === 'at_station') where = { kind: 'at', signature: last.LocationSignature, name: name(last.LocationSignature) }
+  else if (state === 'running' && passed && !advertised(passed) && actualOf(passed) > actualOf(last)) {
+    where = { kind: 'passed', signature: passed.LocationSignature, name: name(passed.LocationSignature), at: iso(actualOf(passed)), delayMinutes: Number.isFinite(plannedOf(passed)) ? minutes(actualOf(passed) - plannedOf(passed)) : null }
+  }
   else if (state === 'running' && pos?.nearest) where = { kind: 'near', ...pos.nearest }
   else if (state === 'running') where = { kind: 'left', signature: last.LocationSignature, name: name(last.LocationSignature), at: iso(actualOf(last)) }
   else if (state === 'arrived') where = { kind: 'arrived', signature: last.LocationSignature, name: name(last.LocationSignature), at: iso(actualOf(last)) }
@@ -284,7 +304,7 @@ export function legEnds(run, leg, stations) {
     if (!run || !local) return null
     const [d, hm] = local.split('T')
     return run.rows
-      .filter((r) => r.ActivityType === kind && day(r.AdvertisedTimeAtLocation) === d)
+      .filter((r) => advertised(r) && r.ActivityType === kind && day(r.AdvertisedTimeAtLocation) === d)
       .map((r) => ({ r, diff: Math.abs(localMinutes(r.AdvertisedTimeAtLocation) - toMinutes(hm)) }))
       .filter((x) => x.diff <= 3).sort((a, b) => a.diff - b.diff)[0]?.r || null
   }

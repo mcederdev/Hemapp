@@ -22,6 +22,13 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(p.stop.name, "Alvesta")
     }
 
+    func testPassedTechnicalPoint() throws {
+        let json = #"{"train":"526","date":"2026-12-28","state":"running","where":{"kind":"passed","signature":"Mlb","name":"Mellby","at":"2026-12-28T18:12:00.000Z","delayMinutes":0},"delayMinutes":0}"#
+        let s = try JSON.decoder.decode(TrainStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(s.place?.delayMinutes, 0)
+        XCTAssertTrue(Display.headline(s).hasPrefix("Passerade Mellby "))
+    }
+
     func testUnknownStateAndMissingFieldsDoNotCrash() throws {
         let json = #"{"train":"1","date":"2026-12-27","state":"something_new","delayMinutes":0}"#
         let s = try JSON.decoder.decode(TrainStatus.self, from: Data(json.utf8))

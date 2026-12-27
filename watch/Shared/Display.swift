@@ -56,6 +56,7 @@ enum Display {
         case .atStation: return "Står i \(name)"
         case .running:
             if s.beyondData == true { return "Lämnade \(name), utanför Sverige" }
+            if s.place?.kind == "passed" { return "Passerade \(name) \(time(s.place?.at))" }
             if s.place?.kind == "near" { return "Vid \(name)" }
             return name.isEmpty ? "Kör" : "Lämnade \(name)"
         case .arrived:
