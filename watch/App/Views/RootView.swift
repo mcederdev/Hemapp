@@ -1,0 +1,30 @@
+import SwiftUI
+
+// Två sidor som man sveper mellan: Min tur och Annat tåg (med inställningar längst ner).
+// Hämtar var 15:e sekund bara när appen är framme, och direkt när handleden lyfts (scenePhase blir active).
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        @Bindable var model = model
+        Group {
+            if model.canFetch {
+                TabView(selection: $model.page) {
+                    NavigationStack { TourPage() }.tag(AppModel.Page.tour)
+                    NavigationStack { OtherTrainPage() }.tag(AppModel.Page.other)
+                }
+                .tabViewStyle(.page)
+            } else {
+                NavigationStack { PairingView() }
+            }
+        }
+        .task(id: "\(phase == .active)|\(model.pollKey)") {
+            guard phase == .active, model.canFetch else { return }
+            while !Task.isCancelled {
+                await model.refresh()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+    }
+}

@@ -1,0 +1,122 @@
+import SwiftUI
+
+// Nu: tågnummer och slutstation, var tåget är, försening, nästa uppehåll med tid och stort spårnummer.
+// Ska gå att läsa på en sekund: få rader, stor text, spårändring i orange med "Nytt spår".
+struct NowCard: View {
+    var leg: Leg
+    var index = 0
+    var count = 1
+    var tourDone = false
+    var fetchedAt: Date?
+    var error: FetchError?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if tourDone && index == count - 1 {
+                Label("Turen är klar", systemImage: "checkmark.circle.fill")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(.green)
+            }
+            if let s = leg.status {
+                StatusBody(status: s)
+            } else {
+                Text(leg.train).font(.title3.weight(.bold))
+                Text("Hittades inte hos Trafikverket").font(.footnote).foregroundStyle(.orange)
+                Text("\(Display.time(leg.dep)) \(leg.fromName ?? "") → \(leg.toName ?? "")")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline) {
+                FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error)
+                Spacer(minLength: 0)
+                if count > 1 {
+                    Text("\(index + 1)/\(count)").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        .accessibilityLabel("Tåg \(index + 1) av \(count)")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 2)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Själva tåget, används både i turen och för ett annat tåg
+struct StatusBody: View {
+    var status: TrainStatus
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(Display.title(train: status.train, destination: status.destination))
+                .font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+            Text(Display.headline(status))
+                .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            HStack(spacing: 6) {
+                DelayBadge(minutes: status.delayMinutes, state: status.state)
+                if let speed = Display.speed(status), !dimmed {
+                    Text(speed).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            if let p = Display.primary(status) {
+                PrimaryBox(primary: p)
+            } else if status.state == .canceled {
+                Text("Inställt").font(.title2.weight(.bold)).foregroundStyle(.red)
+                if let r = status.reasons?.first(where: { !$0.lowercased().hasPrefix("inställ") }) {
+                    Text(r).font(.footnote)
+                }
+            } else if status.state == .arrived, let at = status.place?.at {
+                Text("Kom \(Display.time(at))").font(.title3.weight(.semibold))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Nästa uppehåll (eller avgången): station, tid och stort spår
+struct PrimaryBox: View {
+    var primary: Display.Primary
+    @ScaledMetric(relativeTo: .largeTitle) private var trackSize: CGFloat = 40
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 4) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(primary.title).font(.caption2).foregroundStyle(.secondary)
+                Text(primary.stop.name).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
+                TimesView(time: primary.time)
+            }
+            Spacer(minLength: 2)
+            if let track = primary.stop.track {
+                VStack(spacing: -2) {
+                    Text(primary.stop.isTrackChanged ? "Nytt spår" : "Spår").font(.caption2.weight(.semibold))
+                    Text(track)
+                        .font(.system(size: trackSize, weight: .bold, design: .rounded))
+                        .minimumScaleFactor(0.5).lineLimit(1)
+                        .contentTransition(.numericText())
+                }
+                .foregroundStyle(primary.stop.isTrackChanged ? .orange : .primary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(primary.stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)")
+            }
+        }
+        .padding(8)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Tidtabellstid, överstruken och med beräknad tid i orange när tåget är sent
+struct TimesView: View {
+    var time: StopTime?
+    var body: some View {
+        let late = Display.isLate(time)
+        HStack(spacing: 5) {
+            Text(Display.time(time?.planned))
+                .strikethrough(late)
+                .foregroundStyle(late ? .secondary : .primary)
+            if late {
+                Text(Display.time(time?.estimated ?? time?.actual)).foregroundStyle(.orange)
+            }
+        }
+        .font(.body.monospacedDigit().weight(.semibold))
+        .accessibilityLabel(late ? "Tidtabell \(Display.time(time?.planned)), beräknad \(Display.time(time?.estimated ?? time?.actual))" : "Klockan \(Display.time(time?.planned))")
+    }
+}

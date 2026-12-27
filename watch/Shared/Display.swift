@@ -1,0 +1,109 @@
+import Foundation
+
+// Texter och tidslogik för det som visas. Allt här är rena funktioner, så att de går att testa (Tests/).
+
+enum Freshness {
+    /// Efter så här lång tid markeras uppgifterna som gamla
+    static let staleAfter: TimeInterval = 120
+
+    static func isStale(_ fetched: Date?, now: Date = .now) -> Bool {
+        guard let fetched else { return true }
+        return now.timeIntervalSince(fetched) > staleAfter
+    }
+
+    /// "nyss", "för 40 s sedan", "för 3 min sedan", "för 2 h sedan"
+    static func ageText(_ fetched: Date?, now: Date = .now) -> String {
+        guard let fetched else { return "aldrig hämtat" }
+        let s = max(0, Int(now.timeIntervalSince(fetched)))
+        if s < 10 { return "nyss" }
+        if s < 60 { return "för \(s) s sedan" }
+        if s < 3600 { return "för \(s / 60) min sedan" }
+        return "för \(s / 3600) h sedan"
+    }
+}
+
+enum DelayLevel { case onTime, late, veryLate, early }
+
+enum Display {
+    static func delayText(_ minutes: Int) -> String {
+        if minutes >= 1 { return "+\(minutes) min" }
+        if minutes <= -1 { return "\(-minutes) min före" }
+        return "I tid"
+    }
+
+    static func delayLevel(_ minutes: Int) -> DelayLevel {
+        if minutes >= 6 { return .veryLate }
+        if minutes >= 3 { return .late }
+        if minutes <= -1 { return .early }
+        return .onTime
+    }
+
+    static func time(_ date: Date?) -> String {
+        guard let date else { return "–" }
+        return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+    }
+
+    static func timeWithSeconds(_ date: Date?) -> String {
+        guard let date else { return "–" }
+        return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+    }
+
+    /// Var tåget är, på en rad
+    static func headline(_ s: TrainStatus) -> String {
+        let name = s.place?.name ?? ""
+        switch s.state {
+        case .notDeparted: return name.isEmpty ? "Har inte avgått" : "Avgår från \(name)"
+        case .atStation: return "Står i \(name)"
+        case .running:
+            if s.beyondData == true { return "Lämnade \(name), utanför Sverige" }
+            if s.place?.kind == "near" { return "Vid \(name)" }
+            return name.isEmpty ? "Kör" : "Lämnade \(name)"
+        case .arrived:
+            if s.beyondData == true { return "Lämnade \(name), utanför Sverige" }
+            return name.isEmpty ? "Framme" : "Framme i \(name)"
+        case .canceled: return "Inställt"
+        case .unknown: return "Okänt läge"
+        }
+    }
+
+    struct Primary: Equatable {
+        var title: String
+        var stop: Stop
+        var time: StopTime?
+    }
+
+    /// Det viktigaste uppehållet just nu: avgången om tåget inte har gått eller står still, annars nästa ankomst
+    static func primary(_ s: TrainStatus) -> Primary? {
+        switch s.state {
+        case .notDeparted:
+            guard let stop = s.next else { return nil }
+            return Primary(title: "Avgår", stop: stop, time: stop.departure ?? stop.arrival)
+        case .atStation:
+            if let here = s.here { return Primary(title: "Avgår härifrån", stop: here, time: here.departure) }
+            guard let stop = s.next else { return nil }
+            return Primary(title: "Nästa uppehåll", stop: stop, time: stop.arrival)
+        case .running:
+            guard let stop = s.next else { return nil }
+            return Primary(title: "Nästa uppehåll", stop: stop, time: stop.arrival ?? stop.departure)
+        case .arrived, .canceled, .unknown:
+            return nil
+        }
+    }
+
+    /// Är tiden sen (minst 1 min efter tidtabellen)?
+    static func isLate(_ t: StopTime?) -> Bool {
+        guard let planned = t?.planned, let best = t?.estimated ?? t?.actual else { return false }
+        return best.timeIntervalSince(planned) >= 60
+    }
+
+    /// Tågets nummer och slutstation, t.ex. "538 → Stockholm C"
+    static func title(train: String, destination: String?) -> String {
+        guard let destination, !destination.isEmpty else { return train }
+        return "\(train) → \(destination)"
+    }
+
+    static func speed(_ s: TrainStatus) -> String? {
+        guard let v = s.speed, s.state == .running else { return nil }
+        return "\(v) km/h"
+    }
+}

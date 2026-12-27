@@ -1,0 +1,60 @@
+# Min tur – fristående Apple Watch-app (watchOS 10, SwiftUI).
+# Projektet skapas med XcodeGen så att det alltid går att återskapa:  cd watch && xcodegen
+# Signering (team) väljer du i Xcode, eller i Config/Local.xcconfig (som inte checkas in).
+name: MinTur
+options:
+  bundleIdPrefix: se.mcederdev
+  deploymentTarget:
+    watchOS: "10.0"
+  createIntermediateGroups: true
+  developmentLanguage: sv
+configFiles:
+  Debug: Config/Server.xcconfig
+  Release: Config/Server.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  MinTur:
+    type: application
+    platform: watchOS
+    sources:
+      - App
+      - Shared
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Min tur
+        CFBundleDevelopmentRegion: sv
+        WKApplication: true
+        WKWatchOnly: true
+        MinTurServerURL: $(MINTUR_SERVER_URL)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: se.mcederdev.mintur
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  MinTurTests:
+    type: bundle.unit-test
+    platform: watchOS
+    sources:
+      - Tests
+    dependencies:
+      - target: MinTur
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: se.mcederdev.mintur.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  MinTur:
+    build:
+      targets:
+        MinTur: all
+        MinTurTests: [test]
+    test:
+      targets:
+        - MinTurTests
+    run:
+      config: Debug

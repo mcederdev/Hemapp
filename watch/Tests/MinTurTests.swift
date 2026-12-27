@@ -1,0 +1,84 @@
+import XCTest
+@testable import MinTur
+
+// Testar avkodning av serverns svar och texterna som visas. Inget nätverk.
+final class ModelTests: XCTestCase {
+    /// Riktigt svar från servern för tåg 538 den 27 december 2026 kl 14:24 (förkortat till tre uppehåll)
+    static let real538 = #"""
+{"train": "538", "date": "2026-12-27", "owner": "SJ", "origin": "Malmö C", "destination": "Stockholm C", "startsAt": "2026-12-27T12:07:00.000Z", "endsAt": "2026-12-27T16:39:00.000Z", "state": "at_station", "where": {"kind": "at", "signature": "Av", "name": "Alvesta"}, "lastReport": {"signature": "Av", "name": "Alvesta", "activity": "arrival", "at": "2026-12-27T13:24:57.000Z"}, "speed": null, "positionAt": "2026-12-27T13:23:51.000Z", "clockSkewSeconds": 0, "here": {"signature": "Av", "name": "Alvesta", "arrival": {"planned": "2026-12-27T13:28:00.000Z", "estimated": null, "actual": "2026-12-27T13:24:57.000Z", "canceled": false}, "departure": {"planned": "2026-12-27T13:30:00.000Z", "estimated": null, "actual": null, "canceled": false}, "track": "2", "trackChanged": false, "canceled": false}, "next": {"signature": "N", "name": "Nässjö C", "arrival": {"planned": "2026-12-27T14:02:00.000Z", "estimated": null, "actual": null, "canceled": false}, "departure": {"planned": "2026-12-27T14:03:00.000Z", "estimated": null, "actual": null, "canceled": false}, "track": "5", "trackChanged": false, "canceled": false, "kind": "arrival"}, "stops": [{"signature": "Av", "name": "Alvesta", "arrival": {"planned": "2026-12-27T13:28:00.000Z", "estimated": null, "actual": "2026-12-27T13:24:57.000Z", "canceled": false}, "departure": {"planned": "2026-12-27T13:30:00.000Z", "estimated": null, "actual": null, "canceled": false}, "track": "2", "trackChanged": false, "canceled": false}, {"signature": "N", "name": "Nässjö C", "arrival": {"planned": "2026-12-27T14:02:00.000Z", "estimated": null, "actual": null, "canceled": false}, "departure": {"planned": "2026-12-27T14:03:00.000Z", "estimated": null, "actual": null, "canceled": false}, "track": "5", "trackChanged": false, "canceled": false}, {"signature": "Tns", "name": "Tranås", "arrival": {"planned": "2026-12-27T14:26:00.000Z", "estimated": null, "actual": null, "canceled": false}, "departure": {"planned": "2026-12-27T14:27:00.000Z", "estimated": null, "actual": null, "canceled": false}, "track": "2", "trackChanged": false, "canceled": false}], "delayMinutes": -3, "partlyCanceled": false, "reasons": [], "possibleReasons": [], "fetchedAt": "2026-12-27T13:23:56.632Z"}
+"""#
+
+    func testDecodesRealServerResponse() throws {
+        let s = try JSON.decoder.decode(TrainStatus.self, from: Data(Self.real538.utf8))
+        XCTAssertEqual(s.train, "538")
+        XCTAssertEqual(s.state, .atStation)
+        XCTAssertEqual(s.place?.name, "Alvesta")
+        XCTAssertEqual(s.here?.track, "2")
+        XCTAssertEqual(s.next?.name, "Nässjö C")
+        XCTAssertEqual(s.delayMinutes, -3)
+        XCTAssertEqual(Display.headline(s), "Står i Alvesta")
+        let p = try XCTUnwrap(Display.primary(s))
+        XCTAssertEqual(p.title, "Avgår härifrån")
+        XCTAssertEqual(p.stop.name, "Alvesta")
+    }
+
+    func testUnknownStateAndMissingFieldsDoNotCrash() throws {
+        let json = #"{"train":"1","date":"2026-12-27","state":"something_new","delayMinutes":0}"#
+        let s = try JSON.decoder.decode(TrainStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(s.state, .unknown)
+        XCTAssertNil(Display.primary(s))
+    }
+
+    func testTourRoundTripsThroughCache() throws {
+        let tour = Demo.tour(.running, now: Date(timeIntervalSince1970: 1_798_000_000))
+        let data = try JSON.encoder.encode(tour)
+        let back = try JSON.decoder.decode(Tour.self, from: data)
+        XCTAssertEqual(back.trains.map(\.train), ["526", "529"])
+        XCTAssertEqual(back.state, .active)
+        XCTAssertEqual(back.current, 0)
+    }
+}
+
+final class DisplayTests: XCTestCase {
+    func testDelayText() {
+        XCTAssertEqual(Display.delayText(0), "I tid")
+        XCTAssertEqual(Display.delayText(4), "+4 min")
+        XCTAssertEqual(Display.delayText(-3), "3 min före")
+        XCTAssertEqual(Display.delayLevel(2), .onTime)
+        XCTAssertEqual(Display.delayLevel(3), .late)
+        XCTAssertEqual(Display.delayLevel(6), .veryLate)
+    }
+
+    func testStaleAfterTwoMinutes() {
+        let now = Date()
+        XCTAssertFalse(Freshness.isStale(now.addingTimeInterval(-119), now: now))
+        XCTAssertTrue(Freshness.isStale(now.addingTimeInterval(-121), now: now))
+        XCTAssertTrue(Freshness.isStale(nil, now: now))
+        XCTAssertEqual(Freshness.ageText(now.addingTimeInterval(-5), now: now), "nyss")
+        XCTAssertEqual(Freshness.ageText(now.addingTimeInterval(-240), now: now), "för 4 min sedan")
+    }
+
+    func testDemoScenariosCoverEveryState() {
+        let now = Date()
+        XCTAssertEqual(Demo.status(train: "1", scenario: .running, now: now).state, .running)
+        XCTAssertEqual(Demo.status(train: "1", scenario: .atStation, now: now).state, .atStation)
+        XCTAssertEqual(Demo.status(train: "1", scenario: .notDeparted, now: now).state, .notDeparted)
+        XCTAssertEqual(Demo.status(train: "1", scenario: .canceled, now: now).state, .canceled)
+        XCTAssertEqual(Demo.tour(.noTour, now: now).state, .none)
+        XCTAssertEqual(Demo.tour(.done, now: now).state, .done)
+        XCTAssertTrue(Demo.status(train: "1", scenario: .trackChange, now: now).next?.isTrackChanged ?? false)
+        XCTAssertTrue(Freshness.isStale(Demo.tour(.stale, now: now).fetchedAt, now: now))
+    }
+
+    func testPrimaryStopPerState() {
+        let now = Date()
+        XCTAssertEqual(Display.primary(Demo.status(train: "1", scenario: .notDeparted, now: now))?.title, "Avgår")
+        XCTAssertEqual(Display.primary(Demo.status(train: "1", scenario: .running, now: now))?.title, "Nästa uppehåll")
+        XCTAssertNil(Display.primary(Demo.status(train: "1", scenario: .canceled, now: now)))
+        XCTAssertTrue(Display.isLate(Demo.status(train: "1", scenario: .running, now: now).next?.arrival))
+    }
+
+    func testOfflineDemoThrows() async {
+        do { _ = try await DemoSource(scenario: .offline).tour(); XCTFail() } catch { XCTAssertEqual(error as? FetchError, .offline) }
+    }
+}
