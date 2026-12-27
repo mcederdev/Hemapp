@@ -91,19 +91,20 @@ enum Display {
         }
     }
 
-    /// Följt tåg: uppehållen efter det som står i rutan (högst `max`), och slutstationen för sig.
-    struct Ahead: Equatable {
-        var later: [Stop]
-        var final: Stop?
+    /// Följt tåg: ankomsten till slutstationen. Trafikverkets prognos om den finns,
+    /// annars tidtabellen plus tågets försening just nu. Nil om slutstationen redan står i rutan.
+    struct FinalArrival: Equatable {
+        var stop: Stop
+        var eta: Date
+        var delay: Int      // minuter mot tidtabellen
     }
 
-    static func ahead(_ s: TrainStatus, max: Int = 3) -> Ahead {
-        let shown = primary(s)?.stop.signature
-        var list = (s.stops ?? []).filter { !$0.isCanceled && $0.arrival != nil }
-        if s.state == .atStation, let here = s.here?.signature { list.removeAll { $0.signature == here } }
-        if let shown, let i = list.firstIndex(where: { $0.signature == shown }) { list.removeFirst(i + 1) }
-        guard let last = list.last else { return Ahead(later: [], final: nil) }
-        return Ahead(later: Array(list.dropLast().prefix(max)), final: last)
+    static func finalArrival(_ s: TrainStatus) -> FinalArrival? {
+        guard let last = (s.stops ?? []).last(where: { !$0.isCanceled && $0.arrival?.planned != nil }),
+              last.signature != primary(s)?.stop.signature,
+              let planned = last.arrival?.planned else { return nil }
+        let eta = last.arrival?.estimated ?? planned.addingTimeInterval(Double(max(0, s.delayMinutes)) * 60)
+        return FinalArrival(stop: last, eta: eta, delay: Int((eta.timeIntervalSince(planned) / 60).rounded()))
     }
 
     /// Nedräkning till avgång när tåget står vid en station med resandeutbyte och inte är sent.

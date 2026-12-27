@@ -149,14 +149,18 @@ final class CountdownTests: XCTestCase {
     }
 }
 
-// Följt tåg: uppehållen efter nästa och slutstationen (påhittade tåg)
-final class AheadTests: XCTestCase {
-    func testLaterStopsSkipNextAndEndWithFinal() {
-        let s = Demo.status(train: "526", scenario: .running, now: Date(timeIntervalSince1970: 1_798_000_000))
-        let a = Display.ahead(s)
-        XCTAssertNotEqual(a.later.first?.signature, s.next?.signature)
-        XCTAssertFalse(a.later.contains { $0.signature == a.final?.signature })
-        XCTAssertLessThanOrEqual(a.later.count, 3)
+// Följt tåg: ankomst till slutstationen (påhittade tåg)
+final class FinalArrivalTests: XCTestCase {
+    func testUsesDelayWhenNoEstimate() {
+        var s = Demo.status(train: "526", scenario: .running, now: Date(timeIntervalSince1970: 1_798_000_000))
+        guard var stops = s.stops, let i = stops.indices.last else { return XCTFail("inga uppehåll") }
+        let planned = stops[i].arrival?.planned ?? Date()
+        stops[i].arrival?.estimated = nil
+        s.stops = stops
+        s.delayMinutes = 4
+        let f = Display.finalArrival(s)
+        XCTAssertEqual(f?.eta, planned.addingTimeInterval(240))
+        XCTAssertEqual(f?.delay, 4)
         XCTAssertEqual(Display.remaining(to: Date(timeIntervalSince1970: 7_000), now: Date(timeIntervalSince1970: 0)), "1 h 56 min")
     }
 }

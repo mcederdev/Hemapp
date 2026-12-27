@@ -141,49 +141,30 @@ struct FollowedTrainView: View {
     }
 }
 
-/// Följt tåg: uppehållen efter nästa och ankomsten till slutstationen
+/// Följt tåg: beräknad ankomst till slutstationen och hur lång tid det är kvar
 struct AheadView: View {
     var status: TrainStatus
 
     var body: some View {
-        let a = Display.ahead(status)
-        if !a.later.isEmpty || a.final != nil {
-            VStack(alignment: .leading, spacing: 3) {
-                if !a.later.isEmpty {
-                    Text("Sedan").font(.caption2).foregroundStyle(.secondary)
-                    ForEach(a.later, id: \.signature) { StopRow(stop: $0) }
-                }
-                if let f = a.final {
-                    Text("Slutstation").font(.caption2).foregroundStyle(.secondary).padding(.top, a.later.isEmpty ? 0 : 3)
-                    StopRow(stop: f, bold: true)
-                    if let at = f.arrival?.best, at > Date() {
-                        Text("om \(Display.remaining(to: at))").font(.caption2).foregroundStyle(.secondary)
+        if let f = Display.finalArrival(status) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Slutstation").font(.caption2).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(f.stop.name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 2)
+                    Text(Display.time(f.eta)).font(.footnote.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(f.delay > 0 ? .orange : .primary)
+                    if f.delay != 0 {
+                        Text(f.delay > 0 ? "+\(f.delay)" : "\(f.delay)").font(.caption2.monospacedDigit())
+                            .foregroundStyle(f.delay > 0 ? .orange : .green)
                     }
+                }
+                if f.eta > Date() {
+                    Text("om \(Display.remaining(to: f.eta))").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             .padding(.top, 4)
             .accessibilityElement(children: .combine)
-        }
-    }
-}
-
-/// En rad: station, tid (orange om sen) och spår
-struct StopRow: View {
-    var stop: Stop
-    var bold = false
-
-    var body: some View {
-        let late = Display.isLate(stop.arrival)
-        HStack(spacing: 4) {
-            Text(stop.name).font(bold ? .footnote.weight(.semibold) : .footnote).lineLimit(1).minimumScaleFactor(0.7)
-            Spacer(minLength: 2)
-            Text(Display.time(late ? (stop.arrival?.estimated ?? stop.arrival?.planned) : stop.arrival?.planned))
-                .font(.footnote.monospacedDigit()).foregroundStyle(late ? .orange : .primary)
-            if let t = stop.track {
-                Text(t).font(.footnote.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(stop.isTrackChanged ? .orange : .secondary)
-                    .frame(minWidth: 18, alignment: .trailing)
-            }
         }
     }
 }
