@@ -16,7 +16,12 @@ enum StopAlerts {
         let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
         center.removePendingNotificationRequests(withIdentifiers: old)
         guard enabled else { return }
-        let settings = await center.notificationSettings()
+        var settings = await center.notificationSettings()
+        // Påminnelsen är på från början: fråga om lov första gången det finns något att påminna om
+        if settings.authorizationStatus == .notDetermined {
+            await requestPermission()
+            settings = await center.notificationSettings()
+        }
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
         let now = Date()
         for a in AlertPlan.plan(status, until: endSig, now: now) {
