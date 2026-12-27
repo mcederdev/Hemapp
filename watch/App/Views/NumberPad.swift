@@ -39,11 +39,17 @@ struct NumberPad: View {
                 else { Text(key) }
             }
             .font(.body.weight(.semibold))
+            .foregroundStyle(key == "OK" ? .green : .primary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Egen bakgrund i stället för .bordered: de inbyggda knapparna har en minsta höjd som gjorde
+            // att nedersta raden (radera, 0, OK) hamnade under kanten och krävde skrollning
+            .background(key == "OK" ? AnyShapeStyle(Color.green.opacity(0.25)) : AnyShapeStyle(.quaternary),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
-        .tint(key == "OK" ? .green : nil)
+        .buttonStyle(.plain)
         .disabled(key == "OK" && digits.isEmpty)
-        .accessibilityLabel(key == "⌫" ? "Radera" : key == "OK" ? "Följ tåget" : key)
+        .opacity(key == "OK" && digits.isEmpty ? 0.4 : 1)
+        .accessibilityLabel(key == "⌫" ? "Radera" : key == "OK" ? "Klar" : key)
     }
 }
