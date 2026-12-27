@@ -1,0 +1,280 @@
+// Tåginfo för Apple Watch (och webben): dagens tåg i mitt schema eller valfritt tågnummer, i realtid från Trafikverket.
+// Delas av klockan och webben. Uträkningarna görs här (live.js), klockan visar bara svaret.
+//
+// Anrop: POST med JSON { action, ... }
+//   pair_start  (inloggad på webben)  → { code, expires_at }   sexsiffrig kod, 5 minuter, en gång
+//   pair_claim  { code, name }        → { token }              klockan byter koden mot en egen token
+//   mine        { date? }             → dagens tåg i min tur    (inloggad eller klocka)
+//   train       { train, date? }      → ett tåg                (inloggad eller klocka)
+// Klockan skickar sin token i x-watch-token. Webben skickar sin vanliga inloggning (Authorization).
+//
+// Trafikverkets nyckel ligger som secret TRAFIKVERKET_API_KEY och skrivs aldrig ut eller loggas.
+import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
+import { tourPlan, tourTrains } from './turregister.js'
+import { groupRuns, pickRun, trainStatus, tourState, legEnds } from './live.js'
+
+const TZ = 'Europe/Stockholm'
+const API = 'https://api.trafikinfo.trafikverket.se/v2/data.json'
+const TRAIN_TTL = 15_000           // ett tåg cachas cirka 15 sekunder
+const EVENT_TTL = 60_000           // händelser (möjliga orsaker)
+const STATIC_TTL = 24 * 3_600_000  // stationer och orsakskoder, ett dygn
+const CODE_TTL = 5 * 60_000        // kopplingskoden gäller 5 minuter
+const MAX_TRIES = 5                // fel försök innan en kod slutar gälla
+
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type, x-watch-token' }
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json', 'cache-control': 'no-store' } })
+const fail = (status: number, error: string, message: string) => json({ error, message }, status)
+
+// ---- Tid i svensk tidszon ----
+const localDay = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+const localTime = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(d)
+const addDays = (day: string, n: number) => { const d = new Date(day + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+const mins = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
+function tzOffset(ms: number) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]))
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - ms
+}
+/** 'YYYY-MM-DD' + 'HH:MM' svensk tid → ISO i UTC */
+export function localIso(day: string, hm: string) {
+  const guess = Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10), +hm.slice(0, 2), +hm.slice(3, 5))
+  return new Date(guess - tzOffset(guess - tzOffset(guess))).toISOString()
+}
+
+// ---- Hash ----
+const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
+async function hmac(secret: string, s: string) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(s)))
+}
+const randomCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0')
+const randomToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+// ---- Trafikverket ----
+const esc = (s: string) => s.replace(/[^0-9A-Za-z,:.+\-]/g, '')
+const inc = (list: string[]) => list.map((i) => `<INCLUDE>${i}</INCLUDE>`).join('')
+class ApiError extends Error {}
+
+async function ask(key: string, queries: string) {
+  let r: Response
+  try {
+    r = await fetch(API, { method: 'POST', headers: { 'content-type': 'text/xml' }, body: `<REQUEST><LOGIN authenticationkey="${esc(key)}"/>${queries}</REQUEST>`, signal: AbortSignal.timeout(12000) })
+  } catch {
+    throw new ApiError('Kunde inte nå Trafikverket')
+  }
+  const text = await r.text()
+  let j: any
+  try { j = JSON.parse(text) } catch { /* inte JSON */ }
+  const res = j?.RESPONSE?.RESULT
+  const err = Array.isArray(res) ? res.find((x: any) => x?.ERROR)?.ERROR : null
+  if (r.status === 401) throw new ApiError('Trafikverket godkände inte nyckeln')
+  if (err) throw new ApiError(`Trafikverket: ${String(err.MESSAGE || 'fel').slice(0, 200)}`)
+  if (!r.ok || !Array.isArray(res)) throw new ApiError(`Trafikverket svarade ${r.status}`)
+  return res
+}
+const pick = (res: any[], k: string) => res.flatMap((x) => x?.[k] || [])
+
+let statics: { at: number, stations: Record<string, { name: string, lon: number | null, lat: number | null }>, codes: Record<string, string> } | null = null
+async function loadStatic(key: string) {
+  if (statics && Date.now() - statics.at < STATIC_TTL) return statics
+  const res = await ask(key,
+    `<QUERY objecttype="TrainStation" namespace="rail.infrastructure" schemaversion="1.5"><FILTER><EXISTS name="LocationSignature" value="true"/></FILTER>${inc(['LocationSignature', 'AdvertisedLocationName', 'Geometry.WGS84'])}</QUERY>` +
+    `<QUERY objecttype="ReasonCode" namespace="Rail.TrafficInfo" schemaversion="1.0"><FILTER><EXISTS name="Code" value="true"/></FILTER>${inc(['Code', 'Level3Description'])}</QUERY>`)
+  const stations: Record<string, any> = {}
+  for (const s of pick(res, 'TrainStation')) {
+    const m = /\(\s*(-?[\d.]+)\s+(-?[\d.]+)/.exec(s.Geometry?.WGS84 || '')
+    stations[s.LocationSignature] = { name: s.AdvertisedLocationName || s.LocationSignature, lon: m ? +m[1] : null, lat: m ? +m[2] : null }
+  }
+  const codes: Record<string, string> = {}
+  for (const c of pick(res, 'ReasonCode')) if (c.Code && c.Level3Description) codes[c.Code] = c.Level3Description
+  statics = { at: Date.now(), stations, codes }
+  return statics
+}
+
+let eventCache: { at: number, events: any[] } | null = null
+const trainCache = new Map<string, { at: number, rows: any[], positions: any[] }>()
+
+/** Hämtar tågen (som inte redan är cachade) med en fråga. from/to = avgångsdagar. */
+async function loadTrains(key: string, trains: string[], from: string, to: string) {
+  const now = Date.now()
+  const cacheKey = (t: string) => `${t}|${from}|${to}`
+  const todo = trains.filter((t) => !(now - (trainCache.get(cacheKey(t))?.at ?? 0) < TRAIN_TTL))
+  const needEvents = !eventCache || now - eventCache.at > EVENT_TTL
+  if (todo.length || needEvents) {
+    const recent = new Date(now - 10 * 60_000).toISOString()
+    let q = ''
+    if (todo.length) {
+      q += `<QUERY objecttype="TrainAnnouncement" namespace="Rail.TrafficInfo" schemaversion="2.0" orderby="AdvertisedTimeAtLocation"><FILTER><AND>` +
+        `<IN name="AdvertisedTrainIdent" value="${esc(todo.join(','))}"/><EQ name="Advertised" value="true"/>` +
+        `<GTE name="ScheduledDepartureDateTime" value="${from}"/><LT name="ScheduledDepartureDateTime" value="${addDays(to, 1)}"/></AND></FILTER>` +
+        inc(['AdvertisedTrainIdent', 'ScheduledDepartureDateTime', 'InformationOwner', 'ActivityType', 'LocationSignature', 'AdvertisedTimeAtLocation', 'EstimatedTimeAtLocation',
+          'TimeAtLocation', 'TimeAtLocationWithSeconds', 'TrackAtLocation', 'Canceled', 'Deviation', 'FromLocation', 'ToLocation', 'TypeOfTraffic']) + `</QUERY>` +
+        `<QUERY objecttype="TrainPosition" namespace="järnväg.trafikinfo" schemaversion="1.1"><FILTER><AND>` +
+        `<IN name="Train.AdvertisedTrainNumber" value="${esc(todo.join(','))}"/><EQ name="Status.Active" value="true"/><GTE name="ModifiedTime" value="${recent}"/></AND></FILTER></QUERY>`
+    }
+    if (needEvents) q += `<QUERY objecttype="RailwayEvent" namespace="ols.open" schemaversion="1.0"><FILTER><GTE name="StartDateTime" value="${new Date(now - 9 * 3_600_000).toISOString()}"/></FILTER></QUERY>`
+    const res = await ask(key, q)
+    const ann = pick(res, 'TrainAnnouncement'), pos = pick(res, 'TrainPosition')
+    for (const t of todo) {
+      trainCache.set(cacheKey(t), {
+        at: now, rows: ann.filter((a: any) => a.AdvertisedTrainIdent === t),
+        positions: pos.filter((p: any) => String(p.Train?.AdvertisedTrainNumber) === t)
+      })
+    }
+    if (needEvents) eventCache = { at: now, events: pick(res, 'RailwayEvent') }
+    if (trainCache.size > 500) for (const [k, v] of trainCache) if (now - v.at > TRAIN_TTL * 4) trainCache.delete(k)
+  }
+  return Object.fromEntries(trains.map((t) => [t, trainCache.get(cacheKey(t))!]))
+}
+
+// Positionen som hör till körningen (avgångsdagen), annars den senaste
+function positionFor(positions: any[], date: string) {
+  const sorted = [...positions].sort((a, b) => Date.parse(b.ModifiedTime || 0) - Date.parse(a.ModifiedTime || 0))
+  return sorted.find((p) => String(p.Train?.OperationalTrainDepartureDate || '').slice(0, 10) === date) || sorted[0] || null
+}
+
+// ---- Vem frågar ----
+type Who = { kind: 'user' | 'watch', members: { id: string, household_id: string }[], deviceId?: string }
+async function whoIs(req: Request): Promise<Who | null> {
+  const watch = req.headers.get('x-watch-token')
+  if (watch) {
+    const { data } = await db.from('watch_devices').select('id, member_id, household_id, last_seen_at').eq('token_hash', await sha256(watch)).maybeSingle()
+    if (!data) return null
+    if (!data.last_seen_at || Date.now() - Date.parse(data.last_seen_at) > 5 * 60_000) await db.from('watch_devices').update({ last_seen_at: new Date().toISOString() }).eq('id', data.id)
+    return { kind: 'watch', members: [{ id: data.member_id, household_id: data.household_id }], deviceId: data.id }
+  }
+  const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+  if (!token) return null
+  const { data } = await db.auth.getUser(token)
+  if (!data?.user) return null
+  const { data: ms } = await db.from('members').select('id, household_id').eq('user_id', data.user.id)
+  if (!ms?.length) return null
+  return { kind: 'user', members: ms }
+}
+
+// ---- Min tur: mina pass den dagen → tåg ----
+async function myLegs(who: Who, date: string) {
+  const ids = who.members.map((m) => m.id)
+  const legs: any[] = []
+  const titles: string[] = []
+  const { data: regRows } = await db.from('tour_registers').select('member_id, month, tours').in('member_id', ids)
+  const regs: Record<string, any> = {}
+  for (const r of regRows ?? []) regs[r.month] = r
+  // Bara mina egna pass (kalendern kan läsas av hela hushållet, men här gäller bara mitt medlems-id)
+  const { data: evs } = await db.from('events').select('title, starts_at, ends_at, all_day, member_id')
+    .in('member_id', ids).eq('all_day', false)
+    .gte('starts_at', `${addDays(date, -2)}T00:00:00Z`).lte('starts_at', `${addDays(date, 1)}T00:00:00Z`)
+  for (const e of evs ?? []) {
+    if (!e.ends_at) continue
+    const d1 = localDay(new Date(e.starts_at)), d2 = localDay(new Date(e.ends_at))
+    if (d1 > date || d2 < date) continue
+    const plan = tourPlan(regs, e.title, d1, d2, mins(localTime(new Date(e.starts_at))))
+    titles.push(e.title)
+    for (const t of tourTrains(plan)) {
+      if (t.depDay !== date && t.arrDay !== date) continue
+      // Tjänstetågen 8xxxx (t.ex. till Köpenhamn) heter något annat hos Trafikverket. De följs med tågnummer i klockan.
+      if (/^8\d{4}$/.test(t.train)) continue
+      legs.push({ train: t.train, date: t.depDay, from: t.from, to: t.to, dep: localIso(t.depDay, t.dep), arr: localIso(t.arrDay, t.arr), depLocal: `${t.depDay}T${t.dep}`, arrLocal: `${t.arrDay}T${t.arr}`, source: 'turregister', tour: e.title })
+    }
+  }
+  // Samma tåg samma dag bara en gång
+  const seen = new Set<string>()
+  return {
+    titles: [...new Set(titles)],
+    legs: legs.filter((l) => { const k = `${l.train}|${l.date}`; if (seen.has(k)) return false; seen.add(k); return true })
+  }
+}
+
+const statusTime = (l: any) => Date.parse(l.dep || l.status?.startsAt || '') || Infinity
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
+  if (req.method !== 'POST') return fail(405, 'method', 'Använd POST')
+  const body = await req.json().catch(() => ({}))
+  const action = String(body.action || '')
+  const today = localDay(new Date())
+
+  try {
+    // Klockan byter en kod mot en token. Kräver ingen inloggning, men koden gäller 5 minuter, en gång och tål få fel.
+    if (action === 'pair_claim') {
+      const code = String(body.code || '')
+      if (!/^\d{6}$/.test(code)) return fail(400, 'bad_code', 'Koden är sex siffror')
+      const { data: secrets } = await db.from('app_secrets').select('value').eq('name', 'cron_secret').maybeSingle()
+      const hash = await hmac(secrets?.value || 'klocka', code)
+      const { data: open } = await db.from('watch_pair_codes').select('id, member_id, household_id, code_hash, attempts')
+        .is('used_at', null).gte('expires_at', new Date().toISOString()).lt('attempts', MAX_TRIES)
+      const hit = (open ?? []).find((c) => c.code_hash === hash)
+      if (!hit) {
+        // Ett fel försök räknas på alla koder som gäller just nu, så att ingen kan prova sig fram
+        for (const c of open ?? []) await db.from('watch_pair_codes').update({ attempts: c.attempts + 1 }).eq('id', c.id)
+        return fail(400, 'wrong_code', 'Fel kod, eller så har den gått ut. Ta fram en ny kod på webben.')
+      }
+      await db.from('watch_pair_codes').update({ used_at: new Date().toISOString() }).eq('id', hit.id)
+      const token = randomToken()
+      const name = String(body.name || 'Apple Watch').replace(/[^\p{L}\p{N} '’.-]/gu, '').slice(0, 40) || 'Apple Watch'
+      const { error } = await db.from('watch_devices').insert({ member_id: hit.member_id, household_id: hit.household_id, name, token_hash: await sha256(token) })
+      if (error) return fail(500, 'db', 'Kunde inte spara klockan')
+      return json({ token })
+    }
+
+    const who = await whoIs(req)
+    if (!who) return fail(401, 'unauthorized', 'Inte kopplad eller inte inloggad')
+
+    if (action === 'pair_start') {
+      if (who.kind !== 'user') return fail(403, 'forbidden', 'Bara på webben')
+      const me = who.members[0]
+      const { data: secrets } = await db.from('app_secrets').select('value').eq('name', 'cron_secret').maybeSingle()
+      // En ny kod gör att tidigare koder slutar gälla
+      await db.from('watch_pair_codes').update({ used_at: new Date().toISOString() }).eq('member_id', me.id).is('used_at', null)
+      const code = randomCode()
+      const expires_at = new Date(Date.now() + CODE_TTL).toISOString()
+      const { error } = await db.from('watch_pair_codes').insert({ member_id: me.id, household_id: me.household_id, code_hash: await hmac(secrets?.value || 'klocka', code), expires_at })
+      if (error) return fail(500, 'db', 'Kunde inte skapa en kod')
+      return json({ code, expires_at })
+    }
+
+    const key = Deno.env.get('TRAFIKVERKET_API_KEY')
+    if (!key) return fail(500, 'no_key', 'Nyckeln till Trafikverket saknas på servern')
+
+    if (action === 'train') {
+      const train = String(body.train ?? '')
+      if (!/^\d{1,6}$/.test(train)) return fail(400, 'bad_train', 'Tågnumret är bara siffror')
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : null
+      // Utan datum: i går och i dag, så att nattåg som gick i går kväll kommer med
+      const from = date || addDays(today, -1), to = date || today
+      const [st, data] = await Promise.all([loadStatic(key), loadTrains(key, [train], from, to)])
+      const now = Date.now()
+      const run = pickRun(groupRuns(data[train].rows), date ? { date } : {}, now)
+      if (!run) return fail(404, 'not_found', date ? `Tåg ${train} finns inte ${date}` : `Tåg ${train} hittades inte i går eller i dag`)
+      return json(trainStatus(run, positionFor(data[train].positions, run.date), { ...st, events: eventCache?.events ?? [], now, fetchedAt: data[train].at }))
+    }
+
+    if (action === 'mine') {
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : today
+      const { titles, legs } = await myLegs(who, date)
+      if (legs.length) {
+        const trains = [...new Set(legs.map((l) => l.train))]
+        const [st, data] = await Promise.all([loadStatic(key), loadTrains(key, trains, addDays(date, -1), date)])
+        const now = Date.now()
+        for (const l of legs) {
+          const run = pickRun(groupRuns(data[l.train].rows), { date: l.date, owner: 'SJ', dep: l.depLocal }, now)
+          // Min del av tåget: stationerna där turen börjar och slutar, med namn från Trafikverket när tiderna stämmer
+          Object.assign(l, legEnds(run, l, st.stations))
+          l.status = run ? trainStatus(run, positionFor(data[l.train].positions, run.date), { ...st, events: eventCache?.events ?? [], now, fetchedAt: data[l.train].at }) : null
+          if (!run) l.error = 'not_found'
+          delete l.depLocal; delete l.arrLocal
+        }
+        legs.sort((a, b) => statusTime(a) - statusTime(b))
+      }
+      return json({ date, tours: titles, ...tourState(legs), trains: legs, fetchedAt: new Date().toISOString() })
+    }
+
+    return fail(400, 'action', 'Okänd åtgärd')
+  } catch (e) {
+    if (e instanceof ApiError) return fail(502, 'trafikverket', e.message)
+    console.error('min-tur', (e as Error)?.message)
+    return fail(500, 'server', 'Något gick fel på servern')
+  }
+})

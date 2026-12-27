@@ -1,0 +1,121 @@
+import Foundation
+
+// Påhittade tåg för alla lägen, så att appen går att prova när inget tåg går.
+// Tiderna räknas från nu, så demot ser levande ut när som helst på dygnet.
+
+enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
+    case running, atStation, notDeparted, trackChange, canceled, noTour, done, offline, stale
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .running: return "Kör, försenat"
+        case .atStation: return "Står vid station"
+        case .notDeparted: return "Ej avgånget"
+        case .trackChange: return "Nytt spår"
+        case .canceled: return "Inställt"
+        case .noTour: return "Ingen tur i dag"
+        case .done: return "Turen klar"
+        case .offline: return "Inget nät"
+        case .stale: return "Gamla uppgifter"
+        }
+    }
+}
+
+struct DemoSource: TrainSource {
+    var scenario: DemoScenario
+    var now: Date = .now
+
+    func tour() async throws -> Tour {
+        if scenario == .offline { throw FetchError.offline }
+        return Demo.tour(scenario, now: now)
+    }
+
+    func train(_ number: String) async throws -> TrainStatus {
+        if scenario == .offline { throw FetchError.offline }
+        if number == "0" { throw FetchError.notFound("Tåg 0 hittades inte i går eller i dag") }
+        var s = Demo.status(train: number, scenario: .running, now: now)
+        s.destination = "Göteborg C"
+        return s
+    }
+}
+
+enum Demo {
+    static func t(_ now: Date, _ minutes: Double) -> Date { now.addingTimeInterval(minutes * 60) }
+
+    static func stop(_ sig: String, _ name: String, arr: Date?, dep: Date?, est: Double = 0, track: String?, changed: Bool = false, canceled: Bool = false, actualArr: Bool = false) -> Stop {
+        Stop(signature: sig, name: name,
+             arrival: arr.map { StopTime(planned: $0, estimated: est != 0 ? $0.addingTimeInterval(est * 60) : nil, actual: actualArr ? $0.addingTimeInterval(est * 60) : nil, canceled: canceled) },
+             departure: dep.map { StopTime(planned: $0, estimated: est != 0 ? $0.addingTimeInterval(est * 60) : nil, actual: nil, canceled: canceled) },
+             track: track, trackChanged: changed, canceled: canceled, kind: nil)
+    }
+
+    /// Ett tåg Malmö C → Stockholm C i olika lägen
+    static func status(train: String, scenario: DemoScenario, now: Date) -> TrainStatus {
+        let fetched = scenario == .stale ? t(now, -4) : now
+        var s = TrainStatus(train: train, date: String(ISO8601DateFormatter().string(from: now).prefix(10)), owner: "SJ",
+                            origin: "Malmö C", destination: "Stockholm C", startsAt: t(now, -40), endsAt: t(now, 230),
+                            state: .running, place: Place(kind: "near", signature: "Hm", name: "Hässleholm C", at: nil),
+                            lastReport: Place(kind: "departure", signature: "Lu", name: "Lund C", at: t(now, -26)),
+                            speed: 187, positionAt: t(now, -0.3), here: nil, next: nil, stops: [],
+                            delayMinutes: 4, partlyCanceled: false, beyondData: false,
+                            reasons: ["Fordonsfel"], possibleReasons: [PossibleReason(code: "ISA05", text: "Signalställverk, RBC eller linjeblockering", place: "Hm", at: t(now, -30))],
+                            fetchedAt: fetched)
+        let upcoming = [
+            stop("Hm", "Hässleholm C", arr: t(now, 3), dep: t(now, 5), est: 4, track: "3"),
+            stop("Av", "Alvesta", arr: t(now, 51), dep: t(now, 53), est: 4, track: "2"),
+            stop("N", "Nässjö C", arr: t(now, 85), dep: t(now, 86), est: 3, track: "5"),
+            stop("Lp", "Linköping C", arr: t(now, 139), dep: t(now, 141), est: 2, track: "1"),
+            stop("Cst", "Stockholm C", arr: t(now, 230), dep: nil, track: "14")
+        ]
+        s.stops = upcoming
+        s.next = upcoming[0]
+        switch scenario {
+        case .running, .stale, .offline, .noTour, .done: break
+        case .trackChange:
+            s.next?.track = "4a"; s.next?.trackChanged = true
+            s.stops?[0] = s.next!
+        case .atStation:
+            s.state = .atStation; s.speed = 0; s.delayMinutes = 1; s.reasons = []; s.possibleReasons = []
+            s.place = Place(kind: "at", signature: "Lu", name: "Lund C", at: nil)
+            s.here = stop("Lu", "Lund C", arr: t(now, -1), dep: t(now, 1), est: 1, track: "1", actualArr: true)
+        case .notDeparted:
+            s.state = .notDeparted; s.speed = nil; s.delayMinutes = 0; s.reasons = []; s.possibleReasons = []; s.lastReport = nil
+            s.place = Place(kind: "origin", signature: "M", name: "Malmö C", at: nil)
+            s.next = stop("M", "Malmö C", arr: nil, dep: t(now, 12), track: "2b")
+            s.stops = [s.next!] + upcoming
+        case .canceled:
+            s.state = .canceled; s.speed = nil; s.delayMinutes = 0; s.next = nil; s.stops = []
+            s.reasons = ["Inställt", "Personalbrist"]; s.possibleReasons = []; s.place = nil
+        }
+        return s
+    }
+
+    static func tour(_ scenario: DemoScenario, now: Date) -> Tour {
+        let fetched = scenario == .stale ? t(now, -4) : now
+        switch scenario {
+        case .noTour:
+            return Tour(date: "", tours: ["M1LR09"], state: .none, current: nil, trains: [], fetchedAt: fetched)
+        case .done:
+            var a = status(train: "526", scenario: .running, now: now); a.state = .arrived; a.next = nil; a.stops = []; a.delayMinutes = 2
+            a.place = Place(kind: "arrived", signature: "Lp", name: "Linköping C", at: t(now, -200))
+            var b = status(train: "529", scenario: .running, now: now); b.state = .arrived; b.next = nil; b.stops = []; b.delayMinutes = 0
+            b.destination = "Malmö C"; b.place = Place(kind: "arrived", signature: "M", name: "Malmö C", at: t(now, -10))
+            return Tour(date: "", tours: ["M1L526"], state: .done, current: 1, trains: [
+                Leg(train: "526", date: "", fromName: "Malmö C", toName: "Linköping C", dep: t(now, -380), arr: t(now, -212), tour: "M1L526", status: a),
+                Leg(train: "529", date: "", fromName: "Linköping C", toName: "Malmö C", dep: t(now, -175), arr: t(now, -10), tour: "M1L526", status: b)
+            ], fetchedAt: fetched)
+        default:
+            let first = status(train: "526", scenario: scenario, now: now)
+            var second = status(train: "529", scenario: .notDeparted, now: now.addingTimeInterval(170 * 60))
+            second.origin = "Linköping C"; second.destination = "Malmö C"
+            second.place = Place(kind: "origin", signature: "Lp", name: "Linköping C", at: nil)
+            second.next?.name = "Linköping C"; second.next?.track = "3"
+            second.fetchedAt = fetched
+            return Tour(date: "", tours: ["M1L526"], state: .active, current: 0, trains: [
+                Leg(train: "526", date: "", fromName: "Malmö C", toName: "Linköping C", dep: t(now, -40), arr: t(now, 139), tour: "M1L526", status: first),
+                Leg(train: "529", date: "", fromName: "Linköping C", toName: "Malmö C", dep: t(now, 182), arr: t(now, 350), tour: "M1L526", status: second)
+            ], fetchedAt: fetched)
+        }
+    }
+}

@@ -51,9 +51,9 @@ describe('övertid av försenade tåg', () => {
 })
 
 describe('serverns kopia', () => {
-  it('är samma fil', () => {
+  it.each(['train-times', 'min-tur'])('är samma fil i %s', (fn) => {
     const a = readFileSync(new URL('../src/lib/turregister.js', import.meta.url), 'utf8')
-    const b = readFileSync(new URL('../supabase/functions/train-times/turregister.js', import.meta.url), 'utf8')
+    const b = readFileSync(new URL(`../supabase/functions/${fn}/turregister.js`, import.meta.url), 'utf8')
     expect(b).toBe(a)
   })
 })

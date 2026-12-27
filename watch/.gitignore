@@ -1,0 +1,4 @@
+DerivedData/
+build/
+Config/Local.xcconfig
+xcuserdata/

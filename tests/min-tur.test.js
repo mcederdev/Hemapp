@@ -1,0 +1,429 @@
+// Tåginfo för klockan (supabase/functions/min-tur). Allt här använder PÅHITTADE svar från Trafikverket,
+// byggda efter datamodellen. Inget är provat mot riktig data i de här testerna.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds } from '../supabase/functions/min-tur/live.js'
+
+const stations = {
+  M: { name: 'Malmö C', lon: 13.0007, lat: 55.6096 },
+  Lu: { name: 'Lund C', lon: 13.1868, lat: 55.7058 },
+  Hm: { name: 'Hässleholm C', lon: 13.7640, lat: 56.1588 },
+  Av: { name: 'Alvesta', lon: 14.5560, lat: 56.8990 },
+  Lp: { name: 'Linköping C', lon: 15.6250, lat: 58.4163 },
+  Cst: { name: 'Stockholm C', lon: 18.0580, lat: 59.3300 }
+}
+const codes = { ISA05: 'Signalställverk, RBC eller linjeblockering', ODJ01: 'Påkört vilt' }
+const at = (d, hm, s = '00') => `${d}T${hm}:${s}.000+01:00`
+// Tåg 526 Malmö C 07:08 → Linköping C 09:56 den 28 december
+function run526(d = '2026-12-28', extra = {}) {
+  const base = (kind, sig, hm) => ({
+    AdvertisedTrainIdent: '526', ScheduledDepartureDateTime: `${d}T00:00:00.000+01:00`, InformationOwner: 'SJ', ActivityType: kind, LocationSignature: sig,
+    AdvertisedTimeAtLocation: at(d, hm), FromLocation: [{ LocationName: 'M', Order: 0 }], ToLocation: [{ LocationName: 'Cst', Order: 0 }], ...(extra[`${kind}|${sig}`] || {})
+  })
+  return [base('Avgang', 'M', '07:08'), base('Ankomst', 'Lu', '07:20'), base('Avgang', 'Lu', '07:22'), base('Ankomst', 'Hm', '07:50'), base('Avgang', 'Hm', '07:52'),
+    base('Ankomst', 'Av', '08:40'), base('Avgang', 'Av', '08:42'), base('Ankomst', 'Lp', '09:56'), base('Avgang', 'Lp', '09:58'), base('Ankomst', 'Cst', '11:40')]
+}
+const now = (d, hm) => Date.parse(at(d, hm))
+const status = (rows, n, pos = null, events = []) => trainStatus(pickRun(groupRuns(rows), {}, n), pos, { stations, codes, events, now: n })
+
+describe('läge för ett tåg', () => {
+  it('ej avgånget: avgår från Malmö C, spår och ingen försening', () => {
+    const rows = run526('2026-12-28', { 'Avgang|M': { TrackAtLocation: '2b' } })
+    const s = status(rows, now('2026-12-28', '06:50'))
+    expect(s.state).toBe('not_departed')
+    expect(s.where).toMatchObject({ kind: 'origin', name: 'Malmö C' })
+    expect(s.next).toMatchObject({ name: 'Malmö C', kind: 'departure', track: '2b' })
+    expect(s.delayMinutes).toBe(0)
+    expect(s.destination).toBe('Stockholm C')
+    expect(s.speed).toBeNull()
+  })
+
+  it('ej avgånget men borde ha gått: förseningen räknas från avgångstiden', () => {
+    const s = status(run526(), now('2026-12-28', '07:13'))
+    expect(s.state).toBe('not_departed')
+    expect(s.delayMinutes).toBe(5)
+  })
+
+  it('pågående: kör mellan stationer, plats från närmaste station, hastighet och nästa uppehåll', () => {
+    const rows = run526('2026-12-28', {
+      'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08'), TimeAtLocationWithSeconds: at('2026-12-28', '07:08', '20') },
+      'Ankomst|Lu': { TimeAtLocation: at('2026-12-28', '07:20') }, 'Avgang|Lu': { TimeAtLocation: at('2026-12-28', '07:22') },
+      'Ankomst|Hm': { EstimatedTimeAtLocation: at('2026-12-28', '07:51'), TrackAtLocation: '3' }
+    })
+    const pos = { Position: { WGS84: 'POINT (13.70 56.10)' }, Speed: 187, TimeStamp: at('2026-12-28', '07:44'), ModifiedTime: '2026-12-28T06:44:05.000Z' }
+    const s = status(rows, now('2026-12-28', '07:45'), pos)
+    expect(s.state).toBe('running')
+    expect(s.where).toMatchObject({ kind: 'near', name: 'Hässleholm C' })
+    expect(s.speed).toBe(187)
+    expect(s.next).toMatchObject({ name: 'Hässleholm C', kind: 'arrival', track: '3', trackChanged: false })
+    expect(s.delayMinutes).toBe(1)
+    expect(s.stops.map((x) => x.name)).toEqual(['Hässleholm C', 'Alvesta', 'Linköping C', 'Stockholm C'])
+  })
+
+  it('står vid station: läget är "står i" och uppehållet här visas med avgång och spår', () => {
+    const rows = run526('2026-12-28', {
+      'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Lu': { TimeAtLocation: at('2026-12-28', '07:20') },
+      'Avgang|Lu': { TrackAtLocation: '1' }
+    })
+    const s = status(rows, now('2026-12-28', '07:21'))
+    expect(s.state).toBe('at_station')
+    expect(s.where).toMatchObject({ kind: 'at', name: 'Lund C' })
+    expect(s.here).toMatchObject({ name: 'Lund C', track: '1' })
+    expect(s.next.name).toBe('Hässleholm C')
+  })
+
+  it('försenat: största av senaste verkliga tid, prognos och "borde redan ha varit där"', () => {
+    const rows = run526('2026-12-28', {
+      'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:15') },
+      'Ankomst|Lu': { EstimatedTimeAtLocation: at('2026-12-28', '07:31') }
+    })
+    expect(status(rows, now('2026-12-28', '07:25')).delayMinutes).toBe(11)
+    // Ingen ny prognos, men klockan har passerat planerad ankomst med 20 min
+    const rows2 = run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:15') } })
+    expect(status(rows2, now('2026-12-28', '07:40')).delayMinutes).toBe(20)
+  })
+
+  it('ändrat spår: "Spårändrat" ger trackChanged men räknas inte som orsak', () => {
+    const rows = run526('2026-12-28', {
+      'Avgang|M': { TrackAtLocation: '4a', Deviation: [{ Code: 'ANA027', Description: 'Spårändrat' }] }
+    })
+    const s = status(rows, now('2026-12-28', '06:55'))
+    expect(s.next).toMatchObject({ track: '4a', trackChanged: true })
+    expect(s.reasons).toEqual([])
+  })
+
+  it('annonserad orsak: Fordonsfel är en orsak', () => {
+    const rows = run526('2026-12-28', {
+      'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:20') },
+      'Ankomst|Lu': { Deviation: [{ Description: 'Fordonsfel' }, { Description: 'Kort tåg' }] }
+    })
+    expect(status(rows, now('2026-12-28', '07:25')).reasons).toEqual(['Fordonsfel'])
+  })
+
+  it('inställt helt', () => {
+    const rows = run526().map((r) => ({ ...r, Canceled: true, Deviation: [{ Description: 'Inställt' }] }))
+    const s = status(rows, now('2026-12-28', '07:00'))
+    expect(s.state).toBe('canceled')
+    expect(s.delayMinutes).toBe(0)
+    expect(s.next).toBeNull()
+  })
+
+  it('inställt efter Hässleholm: delvis inställt, tåget slutar där', () => {
+    const rows = run526('2026-12-28', {
+      'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Lu': { TimeAtLocation: at('2026-12-28', '07:20') },
+      'Avgang|Lu': { TimeAtLocation: at('2026-12-28', '07:22') }, 'Ankomst|Hm': { TimeAtLocation: at('2026-12-28', '07:50') },
+      'Avgang|Hm': { Canceled: true }, 'Ankomst|Av': { Canceled: true }, 'Avgang|Av': { Canceled: true }, 'Ankomst|Lp': { Canceled: true },
+      'Avgang|Lp': { Canceled: true }, 'Ankomst|Cst': { Canceled: true }
+    })
+    const s = status(rows, now('2026-12-28', '07:55'))
+    expect(s.state).toBe('arrived')
+    expect(s.partlyCanceled).toBe(true)
+  })
+
+  it('framme', () => {
+    const extra = {}
+    for (const r of run526()) extra[`${r.ActivityType}|${r.LocationSignature}`] = { TimeAtLocation: r.AdvertisedTimeAtLocation }
+    extra['Ankomst|Cst'] = { TimeAtLocation: at('2026-12-28', '11:44') }
+    const s = status(run526('2026-12-28', extra), now('2026-12-28', '11:50'))
+    expect(s.state).toBe('arrived')
+    expect(s.delayMinutes).toBe(4)
+    expect(s.next).toBeNull()
+    expect(s.possibleReasons).toEqual([])
+  })
+
+  it('lämnat sista svenska stationen mot Köpenhamn: kör fortfarande, inget nästa uppehåll', () => {
+    const d = '2026-12-27'
+    const row = (kind, sig, hm, extra = {}) => ({ AdvertisedTrainIdent: '1053', ScheduledDepartureDateTime: `${d}T00:00:00.000+01:00`, InformationOwner: 'Skånetrafiken', ActivityType: kind, LocationSignature: sig, AdvertisedTimeAtLocation: at(d, hm), ToLocation: [{ LocationName: 'Dk.kh' }], ...extra })
+    const rows = [row('Avgang', 'M', '10:30', { TimeAtLocation: at(d, '10:31') }), row('Ankomst', 'Hie', '10:38', { TimeAtLocation: at(d, '10:39') }), row('Avgang', 'Hie', '10:40', { TimeAtLocation: at(d, '10:41') })]
+    const s = status(rows, now(d, '10:50'))
+    expect(s.state).toBe('running')
+    expect(s.beyondData).toBe(true)
+    expect(s.where).toMatchObject({ kind: 'left', signature: 'Hie' })
+    expect(s.next).toBeNull()
+    expect(s.delayMinutes).toBe(1)
+    // Tre timmar senare utan nya uppgifter: framme (i Danmark), inte kvar som körande
+    const later = status(rows, now(d, '13:50'))
+    expect(later.state).toBe('arrived')
+    expect(later.beyondData).toBe(true)
+  })
+
+  it('saknad position: visar senaste station i stället och ingen hastighet', () => {
+    const rows = run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') } })
+    const s = status(rows, now('2026-12-28', '07:12'), null)
+    expect(s.state).toBe('running')
+    expect(s.where).toMatchObject({ kind: 'left', name: 'Malmö C' })
+    expect(s.speed).toBeNull()
+    expect(s.positionAt).toBeNull()
+  })
+
+  it('fält som saknas helt (ToLocation, Deviation, Speed) gör inget fel', () => {
+    const rows = run526().map(({ ToLocation, FromLocation, ...r }) => r)
+    const s = status(rows, now('2026-12-28', '06:00'), { Position: { WGS84: 'POINT (13 55.6)' }, TimeStamp: at('2026-12-28', '05:59') })
+    expect(s.destination).toBe('Stockholm C')
+    expect(s.origin).toBe('Malmö C')
+  })
+})
+
+describe('nattåg och samma nummer', () => {
+  // Nattåg 94 avgår 22:00 den 27:e och kommer fram 06:30 den 28:e. ScheduledDepartureDateTime är den 27:e.
+  const night = (kind, sig, d, hm, extra = {}) => ({
+    AdvertisedTrainIdent: '94', ScheduledDepartureDateTime: '2026-12-27T00:00:00.000+01:00', InformationOwner: 'SJ', ActivityType: kind,
+    LocationSignature: sig, AdvertisedTimeAtLocation: at(d, hm), ToLocation: [{ LocationName: 'M' }], ...extra
+  })
+  const rows = [night('Avgang', 'Cst', '2026-12-27', '22:00', { TimeAtLocation: at('2026-12-27', '22:00') }), night('Ankomst', 'Lp', '2026-12-28', '00:30', { TimeAtLocation: at('2026-12-28', '00:34') }),
+    night('Avgang', 'Lp', '2026-12-28', '00:32', { TimeAtLocation: at('2026-12-28', '00:36') }), night('Ankomst', 'M', '2026-12-28', '06:30')]
+
+  it('gårdagens nattåg hittas efter midnatt och räknas som en körning', () => {
+    const runs = groupRuns(rows)
+    expect(runs).toHaveLength(1)
+    expect(runs[0].date).toBe('2026-12-27')
+    const s = trainStatus(pickRun(runs, {}, now('2026-12-28', '01:00')), null, { stations, codes, now: now('2026-12-28', '01:00') })
+    expect(s.state).toBe('running')
+    expect(s.date).toBe('2026-12-27')
+    expect(s.next.name).toBe('Malmö C')
+  })
+
+  it('samma tågnummer hos två bolag: SJ väljs för min tur, avgångstiden avgör annars', () => {
+    const other = run526().map((r) => ({ ...r, InformationOwner: 'Skånetrafiken', AdvertisedTimeAtLocation: r.AdvertisedTimeAtLocation.replace('T07', 'T15').replace('T08', 'T16').replace('T09', 'T17').replace('T11', 'T19') }))
+    const runs = groupRuns([...run526(), ...other])
+    expect(runs).toHaveLength(2)
+    expect(pickRun(runs, { date: '2026-12-28', owner: 'SJ' }).owner).toBe('SJ')
+    expect(pickRun(runs, { date: '2026-12-28', dep: '2026-12-28T15:08' }).owner).toBe('Skånetrafiken')
+  })
+
+  it('samma nummer två dagar: datumet avgör', () => {
+    const runs = groupRuns([...run526('2026-12-27'), ...run526('2026-12-28')])
+    expect(pickRun(runs, { date: '2026-12-27' }).date).toBe('2026-12-27')
+  })
+})
+
+describe('position och klocka', () => {
+  it('tåg med fel klocka: TimeStamp 27 s efter ModifiedTime → ModifiedTime används', () => {
+    const p = positionInfo({ Position: { WGS84: 'POINT (13.19 55.70)' }, TimeStamp: '2026-12-28T06:30:27.000Z', ModifiedTime: '2026-12-28T06:30:00.000Z' }, stations, Date.parse('2026-12-28T06:31:00Z'))
+    expect(p.at).toBe('2026-12-28T06:30:00.000Z')
+    expect(p.clockSkewSeconds).toBe(27)
+    expect(p.nearest.name).toBe('Lund C')
+  })
+  it('gammal position (över 10 min) räknas som saknad', () => {
+    expect(positionInfo({ Position: { WGS84: 'POINT (13 55)' }, TimeStamp: '2026-12-28T06:00:00Z', ModifiedTime: '2026-12-28T06:00:00Z' }, stations, Date.parse('2026-12-28T06:20:00Z'))).toBeNull()
+  })
+})
+
+describe('möjlig orsak', () => {
+  const rows = run526('2026-12-28', {
+    'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Lu': { TimeAtLocation: at('2026-12-28', '07:20') },
+    'Avgang|Lu': { TimeAtLocation: at('2026-12-28', '07:22') }, 'Ankomst|Hm': { TimeAtLocation: at('2026-12-28', '08:02') }
+  })
+  it('händelse på platsen där tåget tappade tid blir en möjlig orsak, med kodtext', () => {
+    const ev = { EventId: 'e1', ReasonCode: 'ISA05', StartDateTime: '2026-12-28T06:40:00Z', EndDateTime: '1900-01-01T00:00:00', SelectedSection: [{ FromLocation: { Signature: 'Hm' } }] }
+    const far = { EventId: 'e2', ReasonCode: 'ODJ01', StartDateTime: '2026-12-28T06:40:00Z', SelectedSection: [{ FromLocation: { Signature: 'Cst' } }] }
+    const s = status(rows, now('2026-12-28', '08:03'), null, [ev, far])
+    expect(s.delayMinutes).toBeGreaterThanOrEqual(10)
+    expect(s.possibleReasons).toEqual([{ code: 'ISA05', text: 'Signalställverk, RBC eller linjeblockering', place: 'Hm', at: '2026-12-28T06:40:00.000Z' }])
+  })
+  it('EndDateTime 1900-01-01 = okänd sluttid, händelsen räknas som pågående', () => {
+    const ev = { EventId: 'e3', ReasonCode: 'XYZ', StartDateTime: '2026-12-28T05:00:00Z', EndDateTime: '1900-01-01T00:00:00', SelectedSection: [{ FromLocation: { Signature: 'Hm' } }] }
+    const s = status(rows, now('2026-12-28', '08:03'), null, [ev])
+    expect(s.possibleReasons[0]).toMatchObject({ code: 'XYZ', text: 'Okänd orsakskod' })
+  })
+  it('ingen möjlig orsak när tåget är i tid', () => {
+    const ok = run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') } })
+    const ev = { EventId: 'e1', ReasonCode: 'ISA05', StartDateTime: '2026-12-28T06:05:00Z', SelectedSection: [{ FromLocation: { Signature: 'M' } }] }
+    expect(status(ok, now('2026-12-28', '07:10'), null, [ev]).possibleReasons).toEqual([])
+  })
+})
+
+describe('turen', () => {
+  it('pågående tåg väljs, annars nästa, annars är turen klar', () => {
+    expect(tourState([])).toEqual({ state: 'none', current: null })
+    expect(tourState([{ status: { state: 'arrived' } }, { status: { state: 'running' } }, { status: { state: 'not_departed' } }])).toEqual({ state: 'active', current: 1 })
+    expect(tourState([{ status: { state: 'arrived' } }, { status: { state: 'not_departed' } }])).toEqual({ state: 'active', current: 1 })
+    expect(tourState([{ status: { state: 'arrived' } }, { status: { state: 'canceled' } }])).toEqual({ state: 'done', current: 1 })
+    expect(tourState([{ status: null, error: 'not_found' }])).toEqual({ state: 'active', current: 0 })
+  })
+  it('min del av tåget får stationsnamn från tiderna, även när registrets koder skiljer sig', () => {
+    const run = pickRun(groupRuns(run526()), {})
+    expect(legEnds(run, { from: 'MC', to: 'LP', depLocal: '2026-12-28T07:08', arrLocal: '2026-12-28T09:56' }, stations))
+      .toEqual({ fromSig: 'M', toSig: 'Lp', fromName: 'Malmö C', toName: 'Linköping C' })
+    expect(legEnds(null, { from: 'DK.KH', to: 'MC' }, stations)).toMatchObject({ fromName: 'DK.KH', toName: 'MC' })
+  })
+})
+
+// ---- Hela funktionen med påhittad databas och påhittat Trafikverket ----
+let tables, users, tvCalls, tvReply
+const KEY = 'HEMLIG-TRV-NYCKEL-123'
+let nextId = 1
+function from(t) {
+  const f = []; let op = 'select', values, one = false
+  const cmp = (fn) => (k, v) => { f.push((r) => fn(r[k], v)); return q }
+  const q = {
+    select: () => q, order: () => q, limit: () => q,
+    insert: (v) => { op = 'insert'; values = v; return q }, update: (v) => { op = 'update'; values = v; return q }, delete: () => { op = 'delete'; return q },
+    eq: cmp((a, b) => a === b), is: cmp((a, b) => (a ?? null) === b), in: cmp((a, b) => b.includes(a)), gte: cmp((a, b) => a >= b), lte: cmp((a, b) => a != null && a <= b), lt: cmp((a, b) => a < b),
+    maybeSingle: () => { one = true; return q },
+    then: (ok) => {
+      const all = tables[t] || (tables[t] = [])
+      if (op === 'insert') { const row = { id: `id${nextId++}`, attempts: 0, used_at: null, last_seen_at: null, ...values }; all.push(row); return ok({ data: row, error: null }) }
+      const rows = all.filter((r) => f.every((x) => x(r)))
+      if (op === 'update') rows.forEach((r) => Object.assign(r, values))
+      if (op === 'delete') tables[t] = all.filter((r) => !rows.includes(r))
+      return ok({ data: one ? rows[0] ?? null : structuredClone(rows), error: null })
+    }
+  }
+  return q
+}
+vi.mock('npm:@supabase/supabase-js@2.119.0', () => ({ createClient: () => ({ from, auth: { getUser: async (tok) => ({ data: { user: users[tok] || null } }) } }) }))
+let handler
+vi.stubGlobal('Deno', { env: { get: (k) => ({ TRAFIKVERKET_API_KEY: KEY, SUPABASE_URL: 'http://x', SUPABASE_SERVICE_ROLE_KEY: 'x' })[k] }, serve: (h) => { handler = h } })
+await import('../supabase/functions/min-tur/index.ts')
+
+const call = async (body, headers = {}) => {
+  const r = await handler(new Request('http://x', { method: 'POST', headers, body: JSON.stringify(body) }))
+  const text = await r.text()
+  return { status: r.status, body: JSON.parse(text), text }
+}
+const web = (who = 'erik') => ({ authorization: `Bearer ${who}` })
+
+describe('funktionen min-tur', () => {
+  let realFetch
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-28T06:45:00Z')) // 07:45 svensk tid
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    users = { erik: { id: 'u-erik' }, anna: { id: 'u-anna' } }
+    tables = {
+      app_secrets: [{ name: 'cron_secret', value: 'peppar' }],
+      members: [{ id: 'm-erik', household_id: 'h', user_id: 'u-erik' }, { id: 'm-anna', household_id: 'h', user_id: 'u-anna' }],
+      tour_registers: [{ member_id: 'm-erik', month: '2026-12', tours: [{ name: 'M1L526', dag: 1, days: [28], segments: [{ type: 'tag', s: 428, e: 596, train: '526', from: 'MC', to: 'LP' }, { type: 'tag', s: 620, e: 660, train: '81053', from: 'MC', to: 'DK.KH' }] }] }],
+      // Anna (samma hushåll) har ett eget pass. Det ska aldrig komma med i Eriks tur.
+      events: [
+        { title: 'M1L526', starts_at: '2026-12-28T05:26:00Z', ends_at: '2026-12-28T14:06:00Z', all_day: false, member_id: 'm-erik' },
+        { title: 'Annas pass', starts_at: '2026-12-28T05:00:00Z', ends_at: '2026-12-28T14:00:00Z', all_day: false, member_id: 'm-anna' }
+      ],
+      watch_devices: [], watch_pair_codes: []
+    }
+    tvCalls = []
+    tvReply = () => ({ status: 200, body: { RESPONSE: { RESULT: [{ TrainAnnouncement: run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:10') } }) }, { TrainPosition: [] }, { RailwayEvent: [] }] } } })
+    realFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url, init) => {
+      tvCalls.push(String(init.body))
+      // Stationer och orsakskoder hämtas för sig (och cachas ett dygn)
+      if (String(init.body).includes('"TrainStation"')) return new Response(JSON.stringify({ RESPONSE: { RESULT: [{ TrainStation: Object.entries(stations).map(([sig, s]) => ({ LocationSignature: sig, AdvertisedLocationName: s.name, Geometry: { WGS84: `POINT (${s.lon} ${s.lat})` } })) }, { ReasonCode: [{ Code: 'ISA05', Level3Description: codes.ISA05 }] }] } }))
+      const { status, body } = tvReply(String(init.body))
+      return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+    })
+  })
+  afterEach(() => { globalThis.fetch = realFetch; vi.useRealTimers() })
+
+  it('kräver inloggning eller kopplad klocka', async () => {
+    expect((await call({ action: 'mine' })).status).toBe(401)
+    expect((await call({ action: 'mine' }, { 'x-watch-token': 'påhittad' })).status).toBe(401)
+    expect((await call({ action: 'train', train: '526' }, web('okänd'))).status).toBe(401)
+  })
+
+  it('min tur: bara mina egna pass och tåg, aldrig någon annans i hushållet', async () => {
+    const r = await call({ action: 'mine' }, web('erik'))
+    expect(r.status).toBe(200)
+    expect(r.body.tours).toEqual(['M1L526'])
+    // 81053 (tjänstetåg till Köpenhamn) hoppas över
+    expect(r.body.trains.map((t) => t.train)).toEqual(['526'])
+    expect(r.body.state).toBe('active')
+    expect(r.body.trains[0]).toMatchObject({ source: 'turregister', fromName: 'Malmö C', toName: 'Linköping C', dep: '2026-12-28T06:08:00.000Z' })
+    expect(r.body.trains[0].status.state).toBe('running')
+    const anna = await call({ action: 'mine' }, web('anna'))
+    expect(anna.body.tours).toEqual(['Annas pass'])
+    expect(anna.body.trains).toEqual([])
+  })
+
+  it('ingen tur i dag', async () => {
+    vi.setSystemTime(new Date('2026-12-29T09:00:00Z'))
+    const r = await call({ action: 'mine' }, web('erik'))
+    expect(r.body).toMatchObject({ state: 'none', trains: [], tours: [] })
+  })
+
+  it('ett tåg cachas i 15 sekunder', async () => {
+    vi.setSystemTime(new Date('2026-12-28T07:00:00Z'))
+    await call({ action: 'train', train: '526' }, web())
+    const n = tvCalls.length
+    vi.setSystemTime(new Date('2026-12-28T07:00:10Z'))
+    await call({ action: 'train', train: '526' }, web())
+    expect(tvCalls.length).toBe(n)
+    vi.setSystemTime(new Date('2026-12-28T07:00:20Z'))
+    await call({ action: 'train', train: '526' }, web())
+    expect(tvCalls.length).toBe(n + 1)
+  })
+
+  it('okänt tågnummer ger 404, och tågnummer med annat än siffror ger 400', async () => {
+    vi.setSystemTime(new Date('2026-12-28T08:00:00Z'))
+    tvReply = () => ({ status: 200, body: { RESPONSE: { RESULT: [{ TrainAnnouncement: [] }, { TrainPosition: [] }] } } })
+    const r = await call({ action: 'train', train: '12345' }, web())
+    expect(r.status).toBe(404)
+    expect(r.body.error).toBe('not_found')
+    expect((await call({ action: 'train', train: '52 6' }, web())).status).toBe(400)
+    expect((await call({ action: 'train', train: '526"/><X' }, web())).status).toBe(400)
+  })
+
+  it('fel från Trafikverket ger 502 med förklaring, utan nyckeln', async () => {
+    vi.setSystemTime(new Date('2026-12-28T09:00:00Z'))
+    tvReply = () => ({ status: 200, body: { RESPONSE: { RESULT: [{ ERROR: { SOURCE: 'x', MESSAGE: 'Invalid query' } }] } } })
+    const r = await call({ action: 'train', train: '777' }, web())
+    expect(r.status).toBe(502)
+    expect(r.body.message).toContain('Invalid query')
+    tvReply = () => ({ status: 401, body: 'Unauthorized' })
+    vi.setSystemTime(new Date('2026-12-28T09:01:00Z'))
+    const r2 = await call({ action: 'train', train: '778' }, web())
+    expect(r2.status).toBe(502)
+    expect(r2.text).not.toContain(KEY)
+  })
+
+  it('nyckeln skickas bara till Trafikverket, aldrig i svaren', async () => {
+    vi.setSystemTime(new Date('2026-12-28T10:00:00Z'))
+    const r = await call({ action: 'mine' }, web())
+    expect(r.text).not.toContain(KEY)
+    expect(tvCalls.some((b) => b.includes(KEY))).toBe(true)
+  })
+
+  it('koppla klocka: kod på webben → token på klockan → klockan läser min tur → borttagen klocka kommer inte åt något', async () => {
+    vi.setSystemTime(new Date('2026-12-28T11:00:00Z'))
+    expect((await call({ action: 'pair_start' })).status).toBe(401)
+    const start = await call({ action: 'pair_start' }, web())
+    expect(start.body.code).toMatch(/^\d{6}$/)
+    // Bara en hash av koden sparas
+    expect(JSON.stringify(tables.watch_pair_codes)).not.toContain(start.body.code)
+    const claim = await call({ action: 'pair_claim', code: start.body.code, name: 'Magnus klocka' })
+    expect(claim.status).toBe(200)
+    const token = claim.body.token
+    expect(token.length).toBeGreaterThan(30)
+    expect(JSON.stringify(tables.watch_devices)).not.toContain(token)
+    // Koden gäller en gång
+    expect((await call({ action: 'pair_claim', code: start.body.code })).status).toBe(400)
+    // Klockan får läsa min tur, men inte skapa nya koder
+    const mine = await call({ action: 'mine' }, { 'x-watch-token': token })
+    expect(mine.status).toBe(200)
+    expect(mine.body.tours).toEqual(['M1L526'])
+    expect((await call({ action: 'pair_start' }, { 'x-watch-token': token })).status).toBe(403)
+    // Ta bort klockan på webben (det görs direkt i databasen med behörighetsregler)
+    tables.watch_devices = []
+    expect((await call({ action: 'mine' }, { 'x-watch-token': token })).status).toBe(401)
+    expect((await call({ action: 'train', train: '526' }, { 'x-watch-token': token })).status).toBe(401)
+  })
+
+  it('koden slutar gälla efter 5 minuter och efter 5 fel försök', async () => {
+    vi.setSystemTime(new Date('2026-12-28T12:00:00Z'))
+    const a = await call({ action: 'pair_start' }, web())
+    vi.setSystemTime(new Date('2026-12-28T12:05:01Z'))
+    expect((await call({ action: 'pair_claim', code: a.body.code })).status).toBe(400)
+
+    const b = await call({ action: 'pair_start' }, web())
+    const wrong = String((Number(b.body.code) + 1) % 1e6).padStart(6, '0')
+    for (let i = 0; i < 5; i++) expect((await call({ action: 'pair_claim', code: wrong })).status).toBe(400)
+    expect((await call({ action: 'pair_claim', code: b.body.code })).status).toBe(400)
+  })
+
+  it('en ny kod gör att den gamla slutar gälla', async () => {
+    vi.setSystemTime(new Date('2026-12-28T13:00:00Z'))
+    const a = await call({ action: 'pair_start' }, web())
+    const b = await call({ action: 'pair_start' }, web())
+    if (a.body.code !== b.body.code) expect((await call({ action: 'pair_claim', code: a.body.code })).status).toBe(400)
+    expect((await call({ action: 'pair_claim', code: b.body.code })).status).toBe(200)
+  })
+})

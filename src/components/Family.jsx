@@ -7,6 +7,7 @@ import Hint from './Hint'
 import Sheet from './Sheet'
 import Icon from './Icon'
 import Expand from './Expand'
+import WatchSettings from './Watch'
 import { getTheme, setTheme } from '../lib/theme'
 import { CustodyEditor } from './Custody'
 import { AvatarUpload, AccentPicker, PlacePicker, Guests, ExportData } from './FamilyExtras'
@@ -146,6 +147,7 @@ export default function Family({ me, householdId, members, membersTable, househo
         </div>
         </Expand>
       )}
+      <WatchSettings me={me} />
       <Expand title="Exportera" icon="bag" summary="Kopia av allt, kalender som .ics">
         <ExportData householdId={householdId} household={household} />
       </Expand>

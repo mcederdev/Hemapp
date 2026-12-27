@@ -1023,3 +1023,7 @@ button.todo-card.todo-row { padding: 12px 14px; box-sizing: border-box; }
 .bill-card .swipe-bg { padding: 0 4px; }
 .bill-card > p.small { margin: 4px 0 0; }
 .bill-card > .row.between:last-child { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px; }
+
+/* Apple Watch-koden: stora siffror som går att läsa av på en armlängds avstånd */
+.watch-code { text-align: center; display: grid; gap: 6px; justify-items: center; }
+.watch-digits { margin: 0; font-size: 2.6rem; font-weight: 800; letter-spacing: .12em; font-variant-numeric: tabular-nums; }

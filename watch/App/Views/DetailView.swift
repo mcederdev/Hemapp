@@ -1,0 +1,81 @@
+import SwiftUI
+
+// Detaljer: kommande uppehåll med spår, annonserad orsak och möjlig orsak.
+struct DetailView: View {
+    var leg: Leg? = nil
+    var status: TrainStatus? = nil
+
+    private var s: TrainStatus? { status ?? leg?.status }
+
+    var body: some View {
+        List {
+            if let leg, leg.fromName != nil || leg.toName != nil {
+                Section("Min del") {
+                    Text("\(leg.fromName ?? "?") → \(leg.toName ?? "?")").font(.footnote)
+                    Text("\(Display.time(leg.dep))–\(Display.time(leg.arr))").font(.footnote.monospacedDigit())
+                }
+            }
+            if let s {
+                let reasons = s.reasons ?? [], maybe = s.possibleReasons ?? []
+                if !reasons.isEmpty || !maybe.isEmpty {
+                    Section("Orsak") {
+                        ForEach(reasons, id: \.self) { r in
+                            Label(r, systemImage: "megaphone").font(.footnote)
+                        }
+                        ForEach(maybe, id: \.self) { m in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Möjlig orsak").font(.caption2).foregroundStyle(.secondary)
+                                Text(m.text).font(.footnote)
+                                Text([m.place, m.at.map { Display.time($0) }].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        if !maybe.isEmpty {
+                            Text("En möjlig orsak är en händelse på samma plats och ungefär samma tid. Den kan gälla ett annat tåg.")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if s.partlyCanceled == true {
+                    Text("En eller flera stationer är inställda").font(.footnote).foregroundStyle(.red)
+                }
+                Section("Kommande uppehåll") {
+                    let stops = s.stops ?? []
+                    if stops.isEmpty { Text("Inga fler uppehåll").font(.footnote).foregroundStyle(.secondary) }
+                    ForEach(stops, id: \.self) { stop in StopRow(stop: stop) }
+                }
+                Section {
+                    if let o = s.origin { LabeledContent("Från", value: o) }
+                    if let o = s.owner { LabeledContent("Bolag", value: o) }
+                    LabeledContent("Hämtat", value: Display.timeWithSeconds(s.fetchedAt))
+                    if let p = s.positionAt { LabeledContent("Position", value: Display.timeWithSeconds(p)) }
+                }
+                .font(.footnote)
+            }
+        }
+        .navigationTitle(s.map { "Tåg \($0.train)" } ?? "Tåg")
+    }
+}
+
+struct StopRow: View {
+    var stop: Stop
+    var body: some View {
+        let time = stop.arrival ?? stop.departure
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(stop.name).font(.footnote.weight(.semibold)).strikethrough(stop.isCanceled)
+                TimesView(time: time).font(.footnote)
+            }
+            Spacer(minLength: 2)
+            if let track = stop.track {
+                VStack(spacing: 0) {
+                    if stop.isTrackChanged { Text("Nytt").font(.system(size: 9, weight: .semibold)) }
+                    Text(track).font(.title3.weight(.bold).monospacedDigit())
+                }
+                .foregroundStyle(stop.isTrackChanged ? .orange : .primary)
+                .accessibilityLabel(stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)")
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
