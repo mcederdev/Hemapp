@@ -24,7 +24,7 @@ const TRIGGER_IDEAL = 6 * MIN
 const STALE_PASSAGE = 10 * MIN       // en passage äldre än så skickar ingen notis (då har klockan redan fått veta)
 const DELAY_STEP = 3                 // minuter
 
-const hm = (ms) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms))
+const hm = (ms) => (Number.isFinite(ms) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)) : '')
 
 /** Driftplatsen eller stationen som passeras 4–8 min före ankomsten (helst 6), före ankomstraden i körningen */
 export function triggerFor(allRows, arrRow) {
