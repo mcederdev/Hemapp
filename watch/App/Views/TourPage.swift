@@ -50,6 +50,7 @@ struct TourPage: View {
                     }
                     .buttonStyle(.plain)
                     .containerRelativeFrame(.vertical)
+                    .clipped()   // ett högt kort får aldrig lägga sig över nästa
                     .id(leg.id)
                 }
             }

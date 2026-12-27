@@ -50,7 +50,7 @@ struct StatusBody: View {
             Text(Display.title(train: status.train, destination: status.destination))
                 .font(.headline).lineLimit(2).minimumScaleFactor(0.8)
             Text(Display.headline(status))
-                .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             HStack(spacing: 6) {
                 DelayBadge(minutes: status.delayMinutes, state: status.state)
                 if let speed = Display.speed(status), !dimmed {
@@ -75,7 +75,7 @@ struct StatusBody: View {
 /// Nästa uppehåll (eller avgången): station, tid och stort spår
 struct PrimaryBox: View {
     var primary: Display.Primary
-    @ScaledMetric(relativeTo: .largeTitle) private var trackSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .largeTitle) private var trackSize: CGFloat = 34
 
     var body: some View {
         HStack(alignment: .top, spacing: 4) {
@@ -98,7 +98,7 @@ struct PrimaryBox: View {
                 .accessibilityLabel(primary.stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)")
             }
         }
-        .padding(8)
+        .padding(.horizontal, 8).padding(.vertical, 5)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
     }
 }
