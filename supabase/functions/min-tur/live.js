@@ -270,6 +270,8 @@ export function trainStatus(run, position, ctx) {
     here: here ? publicStop(here) : null,
     next: next ? { ...publicStop(next), kind: nextKind } : null,
     stops: upcoming.map(publicStop),
+    // Uppehåll som tåget redan har lämnat, i ordning (klockan visar dem gråa ovanför de kommande)
+    passedStops: stops.filter((s) => !upcoming.includes(s)).map(publicStop),
     delayMinutes: delay,
     partlyCanceled: !allCanceled && rows.some((r) => r.Canceled),
     // Tåget har lämnat sista stationen Trafikverket känner till (utlandet), så mer kommer inte

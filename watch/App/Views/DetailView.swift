@@ -8,6 +8,7 @@ struct DetailView: View {
     private var s: TrainStatus? { status ?? leg?.status }
 
     var body: some View {
+        ScrollViewReader { proxy in
         List {
             if let leg, leg.fromName != nil || leg.toName != nil {
                 Section("Min del") {
@@ -17,11 +18,18 @@ struct DetailView: View {
             }
             if let s {
                 // Uppehållen först: det är dem man trycker för att se. Orsaken kommer under.
+                // Passerade uppehåll ovanför, gråa. Sidan öppnar på de kommande; skrolla upp för att se dem.
+                if let gone = s.passedStops, !gone.isEmpty {
+                    Section("Passerade") {
+                        ForEach(gone, id: \.self) { stop in PassedRow(stop: stop) }
+                    }
+                }
                 Section("Kommande uppehåll") {
                     let stops = s.stops ?? []
                     if stops.isEmpty { Text("Inga fler uppehåll").font(.footnote).foregroundStyle(.secondary) }
                     ForEach(stops, id: \.self) { stop in StopRow(stop: stop) }
                 }
+                .id("kommande")
                 let reasons = s.reasons ?? [], maybe = s.possibleReasons ?? []
                 if !reasons.isEmpty || !maybe.isEmpty {
                     Section("Orsak") {
@@ -55,6 +63,32 @@ struct DetailView: View {
             }
         }
         .navigationTitle(s.map { "Tåg \($0.train)" } ?? "Tåg")
+        .onAppear { proxy.scrollTo("kommande", anchor: .top) }
+        }
+    }
+}
+
+/// Ett uppehåll tåget redan har lämnat: grått, med verklig tid
+struct PassedRow: View {
+    var stop: Stop
+    var body: some View {
+        let t = stop.departure ?? stop.arrival
+        let late = Int(((t?.actual ?? t?.planned ?? .now).timeIntervalSince(t?.planned ?? .now) / 60).rounded())
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(stop.name).font(.footnote.weight(.semibold))
+                HStack(spacing: 4) {
+                    Text(Display.time(t?.actual ?? t?.planned)).font(.footnote.monospacedDigit())
+                    if late != 0 { Text(late > 0 ? "+\(late)" : "\(late)").font(.caption2.monospacedDigit()) }
+                }
+            }
+            Spacer(minLength: 2)
+            if let track = stop.track { Text(track).font(.footnote.weight(.semibold).monospacedDigit()) }
+        }
+        .foregroundStyle(.secondary)
+        .opacity(0.7)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Passerade \(stop.name) \(Display.time(t?.actual ?? t?.planned))")
     }
 }
 
