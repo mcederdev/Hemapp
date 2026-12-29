@@ -10,7 +10,15 @@ struct StationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if showTitle { TrainPill(status: status) }
-            if moment.phase == .final { finalCard } else { normal }
+            if moment.phase == .final {
+                finalCard
+            } else {
+                // Får inte allt plats är det raden om nästa station som ryker, inte nedräkningen.
+                ViewThatFits(in: .vertical) {
+                    normal(showNext: true)
+                    normal(showNext: false)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -33,29 +41,35 @@ struct StationView: View {
         .background(.white, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    @ViewBuilder private var normal: some View {
-        Text(caption).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-        switch moment.phase {
-        case .arriving: BigTimer(target: moment.target)
-        case .due: big("Nu")
-        case .now: big("Nu")
-        case .overdue: BigTimer(target: moment.target, up: true).foregroundStyle(.red)
-        default: BigTimer(target: moment.target).foregroundStyle(.green)
-        }
-        if isDeparture {
-            HStack(spacing: 4) {
-                Text(moment.phase == .overdue ? "Skulle gått \(Display.time(moment.target))" : "Avg \(Display.time(moment.target))")
-                if let t = moment.technical { Text("· teknisk \(Display.time(t))").foregroundStyle(.orange) }
+    private func normal(showNext: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(caption).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Group {
+                switch moment.phase {
+                case .arriving: BigTimer(target: moment.target)
+                case .due: big("Nu")
+                case .now: big("Nu")
+                case .overdue: BigTimer(target: moment.target, up: true).foregroundStyle(.red)
+                default: BigTimer(target: moment.target).foregroundStyle(.green)
+                }
             }
-            .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            .layoutPriority(1)
+            if isDeparture {
+                HStack(spacing: 4) {
+                    Text("Avg \(Display.time(moment.target))")
+                    if let t = moment.technical { Text("· teknisk \(Display.time(t))").foregroundStyle(.orange) }
+                }
+                .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 2)
+            box
+            if showNext, isDeparture, let name = moment.nextName {
+                Text("Sedan \(name) \(Display.time(moment.nextTime))")
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 10)
+            }
         }
-        Spacer(minLength: 2)
-        box
-        if isDeparture, let name = moment.nextName {
-            Text("Sedan \(name) \(Display.time(moment.nextTime))")
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
-                .padding(.horizontal, 10)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func big(_ text: String) -> some View {

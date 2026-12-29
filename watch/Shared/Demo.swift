@@ -41,6 +41,10 @@ struct DemoSource: TrainSource {
     func train(_ number: String) async throws -> TrainStatus {
         if scenario == .offline { throw FetchError.offline }
         if number == "0" { throw FetchError.notFound("Tåg 0 hittades inte i går eller i dag") }
+        if scenario == .station, var s = Demo.stationTour(start: start, now: now).trains.first?.status {
+            s.train = number   // följt tåg spelar upp samma stationsförlopp
+            return s
+        }
         var s = Demo.status(train: number, scenario: .running, now: now)
         s.destination = "Göteborg C"   // påhittat, samma för alla nummer i demoläget
         return s
