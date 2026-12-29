@@ -43,8 +43,10 @@ struct TourPage: View {
         return TabView(selection: $model.selection) {
             ForEach(Array(tour.trains.enumerated()), id: \.element.id) { i, leg in
                 NavigationLink(value: leg) {
+                    let breaks = (tour.breaks ?? []).filter { BreakLogic.host($0, in: tour) == leg.id }
                     NowCard(leg: leg, index: i, count: tour.trains.count, tourDone: tour.state == .done,
-                            fetchedAt: tour.fetchedAt, error: model.error)
+                            fetchedAt: tour.fetchedAt, error: model.error,
+                            breaks: breaks, breakLeg: breaks.contains { $0.next == leg.id } ? leg : nil)
                 }
                 .buttonStyle(.plain)
                 .tag(Optional(leg.id))
@@ -118,8 +120,16 @@ struct FollowedTrainView: View {
                 if let s = model.other {
                     NavigationLink { DetailView(status: s) } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            StatusBody(status: s, showTitle: false)
-                            AheadView(status: s)
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                if let m = StationLogic.moment(s, now: context.date) {
+                                    StationView(moment: m, status: s, showTitle: false)
+                                } else {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        StatusBody(status: s, showTitle: false)
+                                        AheadView(status: s)
+                                    }
+                                }
+                            }
                             FreshnessLine(fetchedAt: s.fetchedAt, error: model.otherError)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

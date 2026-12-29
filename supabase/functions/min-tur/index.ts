@@ -15,8 +15,8 @@
 // Trafikverkets nyckel ligger som secret TRAFIKVERKET_API_KEY och skrivs aldrig ut eller loggas.
 // Apples push-nyckel ligger som secrets APNS_KEY (innehållet i .p8-filen), APNS_KEY_ID och APNS_TEAM_ID. Loggas aldrig.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
-import { tourPlan, tourTrains } from './turregister.js'
-import { groupRuns, pickRun, trainStatus, tourState, legEnds } from './live.js'
+import { tourPlan, tourTrains, hhmm } from './turregister.js'
+import { groupRuns, pickRun, trainStatus, tourState, legEnds, myArrival, tourBreaks, breakTimes } from './live.js'
 import { pushAlerts } from './push.js'
 
 const TZ = 'Europe/Stockholm'
@@ -190,6 +190,7 @@ async function myLegs(who: Who, date: string) {
   const ids = who.members.map((m) => m.id)
   const legs: any[] = []
   const titles: string[] = []
+  const breaks: any[] = []
   const { data: regRows } = await db.from('tour_registers').select('member_id, month, tours').in('member_id', ids)
   const regs: Record<string, any> = {}
   for (const r of regRows ?? []) regs[r.month] = r
@@ -203,6 +204,13 @@ async function myLegs(who: Who, date: string) {
     if (d1 > date || d2 < date) continue
     const plan = tourPlan(regs, e.title, d1, d2, mins(localTime(new Date(e.starts_at))))
     titles.push(e.title)
+    // Minuter från startdagens midnatt → ISO
+    const abs = (day: string, m: number) => localIso(addDays(day, Math.floor(m / 1440)), hhmm(m % 1440))
+    for (const b of tourBreaks(plan)) {
+      const start = abs(b.day, b.start), leaveAt = abs(b.day, b.leave)
+      if (localDay(new Date(start)) !== date && localDay(new Date(leaveAt)) !== date) continue
+      breaks.push({ kind: b.kind, start, leaveAt, prev: b.prev && `${b.prev.train}|${b.prev.day}`, next: `${b.next.train}|${b.next.day}`, nextTrain: b.next.train, nextDep: abs(b.day, b.next.dep) })
+    }
     for (const t of tourTrains(plan)) {
       if (t.depDay !== date && t.arrDay !== date) continue
       // Tjänstetågen 8xxxx (t.ex. till Köpenhamn) heter något annat hos Trafikverket. De följs med tågnummer i klockan.
@@ -214,6 +222,7 @@ async function myLegs(who: Who, date: string) {
   const seen = new Set<string>()
   return {
     titles: [...new Set(titles)],
+    breaks: breaks.sort((a, b) => a.start.localeCompare(b.start)),
     legs: legs.filter((l) => { const k = `${l.train}|${l.date}`; if (seen.has(k)) return false; seen.add(k); return true })
   }
 }
@@ -424,7 +433,7 @@ Deno.serve(async (req) => {
 
     if (action === 'mine') {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : today
-      const { titles, legs } = await myLegs(who, date)
+      const { titles, legs, breaks } = await myLegs(who, date)
       if (legs.length) {
         const trains = [...new Set(legs.map((l) => l.train))]
         const [st, data] = await Promise.all([loadStatic(key), loadTrains(key, trains, addDays(date, -1), date)])
@@ -435,12 +444,14 @@ Deno.serve(async (req) => {
           Object.assign(l, legEnds(run, l, st.stations))
           l.status = run ? trainStatus(run, positionFor(data[l.train].positions, run.date), { ...st, events: eventCache?.events ?? [], now, fetchedAt: data[l.train].at }) : null
           if (!run) l.error = 'not_found'
+          l.done = !!myArrival(l)?.actual   // framme där min del slutar, även om tåget kör vidare
           delete l.depLocal; delete l.arrLocal
         }
         legs.sort((a, b) => statusTime(a) - statusTime(b))
       }
+      const outBreaks = breaks.map(({ prev, ...b }) => ({ ...b, ...breakTimes(b, legs.find((l) => `${l.train}|${l.date}` === prev)) }))
       // push: servern har levererat notiser till den här klockan, så klockan behöver inga egna påminnelser
-      return json({ date, tours: titles, ...tourState(legs), trains: legs, fetchedAt: new Date().toISOString(), push: who.push ?? false })
+      return json({ date, tours: titles, ...tourState(legs), trains: legs, breaks: outBreaks, fetchedAt: new Date().toISOString(), push: who.push ?? false })
     }
 
     return fail(400, 'action', 'Okänd åtgärd')

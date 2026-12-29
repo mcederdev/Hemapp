@@ -285,17 +285,65 @@ export function trainStatus(run, position, ctx) {
 // Huvudgrupper i Trafikverkets orsakskoder, när koden saknar egen text
 const GROUP = { D: 'Driftledning', F: 'Följdorsak', I: 'Infrastruktur', J: 'Järnvägsföretag', O: 'Olyckor och yttre faktorer', Y: 'Ytterligare utredning' }
 
-/**
- * Turens läge: vilket tåg som pågår eller kommer härnäst, och om turen är klar.
- * legs = [{ ..., status? }] i ordning.
- */
+/** Turen: 'none', 'active' (current = pågående eller nästa tåg) eller 'done'.
+ *  done på ett tåg = jag har kommit fram dit min del slutar, även om tåget kör vidare. */
 export function tourState(legs) {
   if (!legs.length) return { state: 'none', current: null }
-  const st = (l) => l.status?.state
+  const st = (l) => (l.done ? 'arrived' : l.status?.state)
   let current = legs.findIndex((l) => st(l) === 'running' || st(l) === 'at_station')
   if (current < 0) current = legs.findIndex((l) => !['arrived', 'canceled'].includes(st(l)))
   if (current < 0) return { state: 'done', current: legs.length - 1 }
   return { state: 'active', current }
+}
+
+/** Ankomsten där min del av tåget slutar: { planned, estimated, actual } eller null */
+export function myArrival(leg) {
+  if (!leg?.toSig || !leg.status) return null
+  return [...(leg.status.passedStops || []), ...(leg.status.stops || [])].findLast((s) => s.signature === leg.toSig && s.arrival)?.arrival || null
+}
+
+// ---- Raster ----
+const REST = new Set(['betald_rast', 'kvartstid', 'obetalt'])
+const PAUSE = new Set([...REST, 'disp'])
+const BREAK_MIN = 10, BREAK_MAX = 6 * 60   // kortare märks inte, längre är en överliggning
+
+/** Raster i turen som följs av ett tåg. Tider i minuter från startdagens midnatt.
+ *  leave = rastens slut, alltså när jag måste gå (gångtiden kommer efter rasten i turregistret). */
+export function tourBreaks(plan) {
+  if (!plan?.segments?.length) return []
+  const day0 = Date.parse(plan.segments[0].day + 'T12:00:00Z')
+  const segs = plan.segments.map((s) => {
+    const off = Math.round((Date.parse(s.day + 'T12:00:00Z') - day0) / 86_400_000) * 1440
+    return { ...s, a: off + s.s, b: off + s.e }
+  }).sort((x, y) => x.a - y.a)
+  const groups = []
+  for (const s of segs) {
+    if (!PAUSE.has(s.type)) continue
+    const last = groups.at(-1)
+    if (last && s.a <= last.leave) { last.leave = Math.max(last.leave, s.b); last.rest ||= REST.has(s.type) }
+    else groups.push({ start: s.a, leave: s.b, rest: REST.has(s.type) })
+  }
+  const trains = segs.filter((s) => s.type === 'tag' && s.train)
+  return groups.filter((g) => g.leave - g.start >= BREAK_MIN && g.leave - g.start <= BREAK_MAX).flatMap((g) => {
+    const next = trains.find((t) => t.a >= g.leave)
+    if (!next) return []
+    const prev = trains.findLast((t) => t.b <= g.start)
+    return [{ kind: g.rest ? 'rast' : 'disp', day: plan.segments[0].day, start: g.start, leave: g.leave,
+      prev: prev ? { train: prev.train, day: prev.day } : null, next: { train: next.train, day: next.day, dep: next.a } }]
+  })
+}
+
+/** När rasten börjar på riktigt. Kom jag in sent flyttas starten, men aldrig tiden då jag måste gå.
+ *  showFrom = när klockan byter till rastvyn: vid min ankomst, annars när rasten borde ha börjat. */
+export function breakTimes(brk, prevLeg) {
+  const start = T(brk.start), leave = T(brk.leaveAt)
+  const arr = myArrival(prevLeg)
+  const actual = T(arr?.actual), planned = T(arr?.planned)
+  let ms = 0
+  if (Number.isFinite(actual)) ms = actual - planned
+  else if (arr) ms = Math.max(T(arr.estimated) - planned || 0, (prevLeg.status.delayMinutes || 0) * MIN)
+  const late = Math.min(Math.max(0, minutes(ms)), minutes(leave - start))
+  return { lateMinutes: late, showFrom: iso(Number.isFinite(actual) ? actual : start + late * MIN) }
 }
 
 /**

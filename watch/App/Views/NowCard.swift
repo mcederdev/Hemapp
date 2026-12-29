@@ -9,8 +9,24 @@ struct NowCard: View {
     var tourDone = false
     var fetchedAt: Date?
     var error: FetchError?
+    var breaks: [Break] = []     // raster som visas i det här kortet
+    var breakLeg: Leg?           // nästa tåg efter rasten
 
     var body: some View {
+        // Byter mellan rast, station och vanligt kort av sig själv, också mellan hämtningarna
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let now = context.date
+            if let rest = BreakLogic.current(breaks, now: now) {
+                frame { BreakView(rest: rest, leg: breakLeg, now: now) }
+            } else if leg.done != true, let s = leg.status, let m = StationLogic.moment(s, from: leg.fromSig, until: leg.toSig, now: now) {
+                frame { StationView(moment: m, status: s) }
+            } else {
+                frame { card }
+            }
+        }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 4) {
             if tourDone && index == count - 1 {
                 Label("Turen är klar", systemImage: "checkmark.circle.fill")
@@ -28,6 +44,10 @@ struct NowCard: View {
             }
             Spacer(minLength: 0)
         }
+    }
+
+    private func frame(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // Gamla uppgifter / inget nät: uppe till höger på raden med tågnumret, där det är tomt.
         // Längst ner krockar raden med sidprickarna och klockans rundade hörn.

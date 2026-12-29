@@ -1,7 +1,7 @@
 // Tåginfo för klockan (supabase/functions/min-tur). Allt här använder PÅHITTADE svar från Trafikverket,
 // byggda efter datamodellen. Inget är provat mot riktig data i de här testerna.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds } from '../supabase/functions/min-tur/live.js'
+import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, tourBreaks, breakTimes } from '../supabase/functions/min-tur/live.js'
 
 const stations = {
   M: { name: 'Malmö C', lon: 13.0007, lat: 55.6096 },
@@ -265,6 +265,40 @@ describe('turen', () => {
     expect(legEnds(run, { from: 'MC', to: 'LP', depLocal: '2026-12-28T07:08', arrLocal: '2026-12-28T09:56' }, stations))
       .toEqual({ fromSig: 'M', toSig: 'Lp', fromName: 'Malmö C', toName: 'Linköping C' })
     expect(legEnds(null, { from: 'DK.KH', to: 'MC' }, stations)).toMatchObject({ fromName: 'DK.KH', toName: 'MC' })
+  })
+})
+
+describe('raster i turen', () => {
+  const D = '2026-12-28'
+  const seg = (type, s, e, extra = {}) => ({ type, s: toM(s), e: toM(e), day: D, ...extra })
+  const toM = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3))
+  // Upplägget från M1L526 i turregistret
+  const plan = { segments: [
+    seg('orderlasning', '06:26', '06:40'), seg('tag', '07:08', '09:56', { train: '526' }), seg('personalbyte', '09:56', '09:58'), seg('gangtid', '09:58', '10:05'),
+    seg('betald_rast', '10:05', '10:58'), seg('gangtid', '10:58', '11:05'), seg('tag', '11:05', '13:53', { train: '527' }), seg('betald_rast', '14:00', '14:30')
+  ] }
+  it('rasten slutar när jag måste gå, och den efter sista tåget räknas inte', () => {
+    expect(tourBreaks(plan)).toEqual([{ kind: 'rast', day: D, start: 605, leave: 658, prev: { train: '526', day: D }, next: { train: '527', day: D, dep: 665 } }])
+    expect(tourBreaks(null)).toEqual([])
+  })
+  it('obetald tid och betald rast i följd blir en rast, bara disp heter disp', () => {
+    const p = (a) => ({ segments: [seg('tag', '14:22', '15:08', { train: '542' }), ...a, seg('tag', '16:53', '17:46', { train: '533' })] })
+    expect(tourBreaks(p([seg('obetalt', '15:14', '16:42'), seg('betald_rast', '16:42', '16:47')]))).toMatchObject([{ kind: 'rast', start: 914, leave: 1007 }])
+    expect(tourBreaks(p([seg('disp', '15:14', '16:47')]))).toMatchObject([{ kind: 'disp' }])
+    expect(tourBreaks(p([seg('disp', '15:14', '15:20')]))).toEqual([])
+  })
+  it('sen ankomst kortar rasten men flyttar inte tiden att gå', () => {
+    const b = { start: '2026-12-28T09:05:00.000Z', leaveAt: '2026-12-28T09:58:00.000Z' }
+    const leg = (arrival, delayMinutes = 0) => ({ toSig: 'Lp', status: { delayMinutes, stops: [], passedStops: [{ signature: 'Lp', arrival }] } })
+    const planned = '2026-12-28T08:56:00.000Z'
+    expect(breakTimes(b, leg({ planned, actual: '2026-12-28T09:08:00.000Z' }))).toEqual({ lateMinutes: 12, showFrom: '2026-12-28T09:08:00.000Z' })
+    expect(breakTimes(b, leg({ planned, actual: '2026-12-28T08:54:00.000Z' }))).toEqual({ lateMinutes: 0, showFrom: '2026-12-28T08:54:00.000Z' })
+    expect(breakTimes(b, leg({ planned, actual: null }, 4))).toEqual({ lateMinutes: 4, showFrom: '2026-12-28T09:09:00.000Z' })
+    expect(breakTimes(b, undefined)).toEqual({ lateMinutes: 0, showFrom: b.start })
+  })
+  it('framme där min del slutar: nästa tåg blir aktuellt även om tåget kör vidare', () => {
+    expect(tourState([{ done: true, status: { state: 'running' } }, { status: { state: 'not_departed' } }])).toEqual({ state: 'active', current: 1 })
+    expect(tourState([{ done: true, status: { state: 'running' } }])).toEqual({ state: 'done', current: 0 })
   })
 })
 

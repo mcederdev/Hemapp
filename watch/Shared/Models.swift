@@ -95,14 +95,30 @@ struct Leg: Codable, Hashable, Identifiable, Sendable {
     var date: String
     var fromName: String?
     var toName: String?
+    var fromSig: String?      // där min del av tåget börjar
     var toSig: String?        // där min del av tåget slutar (Trafikverkets signatur)
     var dep: Date?
     var arr: Date?
     var tour: String?
     var status: TrainStatus?
     var error: String?
+    var done: Bool? = nil     // jag är framme där min del slutar, även om tåget kör vidare
 
     var id: String { "\(train)|\(date)" }
+}
+
+/// En rast i turen, med tåget som kommer efter
+struct Break: Codable, Hashable, Identifiable, Sendable {
+    var kind: String          // rast eller disp
+    var start: Date
+    var leaveAt: Date         // rastens slut: då måste jag gå till tåget
+    var showFrom: Date?       // från då visas rastvyn (min ankomst)
+    var lateMinutes: Int?     // så mycket kortare blev rasten för att jag kom sent
+    var next: String          // Leg.id för nästa tåg
+    var nextTrain: String
+    var nextDep: Date?
+
+    var id: String { "\(next)|\(start.timeIntervalSince1970)" }
 }
 
 enum TourState: String, Codable, Sendable {
@@ -121,6 +137,7 @@ struct Tour: Codable, Hashable, Sendable {
     var fetchedAt: Date?
     /// Servern har levererat push till klockan, så klockans egna påminnelser behövs inte
     var push: Bool? = nil
+    var breaks: [Break]? = nil   // äldre server: saknas
 }
 
 struct ServerError: Codable, Error, Sendable {

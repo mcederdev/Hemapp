@@ -13,6 +13,19 @@ struct PlannedAlert: Equatable {
 enum AlertPlan {
     static let lead: TimeInterval = 5 * 60
     static let maxCount = 20
+    static let breakPrefix = "local|rast|"
+
+    /// "Gå om 5 min" före varje rast tar slut
+    static func breaks(_ tour: Tour?, now: Date = .now) -> [PlannedAlert] {
+        (tour?.breaks ?? []).compactMap { b in
+            let fire = b.leaveAt.addingTimeInterval(-lead)
+            guard fire > now else { return nil }
+            let boarding = tour?.trains.first { $0.id == b.next }.map(BreakLogic.boarding)
+            var body = "Tåg \(b.nextTrain) går \(Display.time(boarding?.time ?? b.nextDep))"
+            if let track = boarding?.track { body += " · spår \(track)" }
+            return PlannedAlert(id: breakPrefix + b.id, fireAt: fire, title: "Gå om 5 min", body: body)
+        }
+    }
 
     /// until: signaturen där min del av tåget slutar. Uppehåll efter den får ingen påminnelse.
     static func plan(_ s: TrainStatus?, until endSig: String? = nil, now: Date = .now) -> [PlannedAlert] {

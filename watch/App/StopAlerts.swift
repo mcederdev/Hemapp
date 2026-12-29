@@ -18,12 +18,12 @@ enum StopAlerts {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
-    /// Tar bort gamla påminnelser och lägger in nya för tåget som visas
-    static func schedule(_ status: TrainStatus?, until endSig: String?, enabled: Bool) async {
+    /// Tar bort gamla påminnelser och lägger in nya för tåget som visas och för rasterna
+    static func schedule(_ stops: [PlannedAlert], breaks: [PlannedAlert], train: String?) async {
         let center = UNUserNotificationCenter.current()
         let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) || $0.hasPrefix("stop|") }   // stop| = äldre version
         center.removePendingNotificationRequests(withIdentifiers: old)
-        guard enabled else { return }
+        guard !stops.isEmpty || !breaks.isEmpty else { return }
         var settings = await center.notificationSettings()
         // Påminnelsen är på från början: fråga om lov första gången det finns något att påminna om
         if settings.authorizationStatus == .notDetermined {
@@ -32,13 +32,17 @@ enum StopAlerts {
         }
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
         let now = Date()
-        for a in AlertPlan.plan(status, until: endSig, now: now) {
+        for a in stops + breaks {
+            let isStop = a.id.hasPrefix("\(prefix)") && !a.id.hasPrefix(AlertPlan.breakPrefix)
             let content = UNMutableNotificationContent()
             content.title = a.title
             content.body = a.body
             content.sound = .default
-            content.categoryIdentifier = category
-            if let status { content.subtitle = "Tåg \(status.train)" }
+            // Uppehåll ska kvitteras med OK. "Dags att gå" vibrerar bara en gång.
+            if isStop {
+                content.categoryIdentifier = category
+                if let train { content.subtitle = "Tåg \(train)" }
+            }
             content.interruptionLevel = .timeSensitive
             content.userInfo = ["key": a.id]
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, a.fireAt.timeIntervalSince(now)), repeats: false)

@@ -2,8 +2,8 @@ import Foundation
 import WatchKit
 import UserNotifications
 
-// Del 3: push från servern. Servern bevakar tågen varje minut och skickar notisen när tåget passerar
-// driftplatsen 4–8 min före ett uppehåll (eller 5 min före beräknad ankomst), vid nytt spår och när förseningen ökar med 3 min.
+// Del 3: push från servern. Servern bevakar tågen varje minut och skickar notisen 5 min före varje uppehåll,
+// vid nytt spår och när tåget har tappat mer än 5 min.
 // Klockan registrerar sig hos Apple och skickar push-adressen och tåget den följer till servern.
 final class AppDelegate: NSObject, WKApplicationDelegate {
     func didRegisterForRemoteNotifications(withDeviceToken deviceToken: Data) {
