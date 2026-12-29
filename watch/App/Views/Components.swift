@@ -25,6 +25,7 @@ struct DelayBadge: View {
 struct FreshnessLine: View {
     var fetchedAt: Date?
     var error: FetchError?
+    var compact = false   // turens kort: kort text, centrerad och indragen från hörnen och sidprickarna
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -39,6 +40,8 @@ struct FreshnessLine: View {
             .font(.caption2.weight(stale ? .semibold : .regular))
             .foregroundStyle(stale || error != nil ? .orange : .secondary)
             .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
+            .padding(.horizontal, compact ? 16 : 0)
             }
         }
     }
@@ -46,7 +49,7 @@ struct FreshnessLine: View {
     private func text(stale: Bool, now: Date) -> String {
         let at = fetchedAt.map { Display.time($0) } ?? "–"
         if error == .offline { return "Inget nät · \(at)" }
-        if stale { return "Gammal · \(at), \(Freshness.ageText(fetchedAt, now: now))" }
+        if stale { return compact ? "Gammal · \(at)" : "Gammal · \(at), \(Freshness.ageText(fetchedAt, now: now))" }
         return "Hämtat \(at)"
     }
 }

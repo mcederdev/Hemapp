@@ -27,7 +27,7 @@ struct NowCard: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error)
+            FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error, compact: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.horizontal, 2)
