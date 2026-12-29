@@ -1,12 +1,12 @@
 // Del 3: vad servern ska pusha till klockan för ett tåg. Ren logik utan nätverk, testas i tests/min-tur-push.test.js.
 //
 // Tre sorters notiser:
-//  1. "Hässleholm C om 6 min · spår 3" före varje uppehåll. Utlöses av det som kommer först av
-//     a) tåget har passerat en driftplats (eller station) som enligt tidtabellen ligger 4–8 min före uppehållet,
-//        t.ex. Mellby 19:12 före Hässleholm 19:18. Ankomsten räknas då från passagen: passagetid + 6 min.
-//     b) beräknad ankomst (Trafikverkets prognos, annars tidtabell + försening) är högst 5 min bort.
+//  1. "Hässleholm C om 5 min · spår 3" före varje uppehåll, alltid när ankomsten är 5 min bort.
+//     Ankomsten räknas från passagen av en driftplats 4–8 min före uppehållet när tåget har passerat den
+//     (t.ex. Mellby 19:12 före Hässleholm 19:18: passagetid + 6 min), annars från Trafikverkets prognos
+//     eller tidtabell + försening.
 //  2. Nytt spår vid ett uppehåll som är kvar.
-//  3. Förseningen har ökat med minst 3 minuter sedan förra notisen (eller sedan servern först såg tåget).
+//  3. Tåget har tappat mer än 5 minuter sedan förra förseningsnotisen (eller sedan servern först såg tåget).
 // Varje notis har en nyckel så att den bara skickas en gång.
 
 const MIN = 60_000
@@ -17,12 +17,12 @@ const estimatedOf = (r) => T(r.EstimatedTimeAtLocation)
 const advertised = (r) => r.Advertised !== false
 const isArrival = (r) => r.ActivityType === 'Ankomst'
 
-export const LEAD_MIN = 5            // påminnelse så här många minuter före ankomst (b)
-const TRIGGER_FROM = 8 * MIN         // passage 4–8 min före ankomst räknas som utlösare (a)
+export const LEAD_MIN = 5            // påminnelse så här många minuter före ankomst
+const TRIGGER_FROM = 8 * MIN         // passage 4–8 min före ankomst ger säkrare ankomsttid
 const TRIGGER_TO = 4 * MIN
 const TRIGGER_IDEAL = 6 * MIN
 const STALE_PASSAGE = 15 * MIN       // en passage äldre än så skickar ingen notis (då har klockan redan fått veta)
-const DELAY_STEP = 6   // förseningsnotis bara när tåget tappat mer än 5 min sedan förra                 // minuter
+const DELAY_STEP = 6                 // minuter: förseningsnotis först när tåget tappat mer än 5 min
 
 const hm = (ms) => (Number.isFinite(ms) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)) : '')
 
@@ -106,7 +106,7 @@ export function pushAlerts(run, status, opts = {}) {
     }
   }
 
-  // 3. Förseningen har ökat med minst 3 minuter
+  // 3. Tåget har tappat mer än 5 minuter sedan förra förseningsnotisen
   if (live) {
     if (memory.delay == null) memory.delay = delay
     else if (delay >= memory.delay + DELAY_STEP && delay >= DELAY_STEP) {
