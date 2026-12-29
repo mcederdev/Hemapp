@@ -17,6 +17,7 @@ struct StationView: View {
                 ViewThatFits(in: .vertical) {
                     normal(showNext: true)
                     normal(showNext: false)
+                    normal(showNext: false, slim: true)   // sist: rutan utan "Uppehåll …" (på väg in)
                 }
             }
         }
@@ -41,7 +42,7 @@ struct StationView: View {
         .background(.white, in: RoundedRectangle(cornerRadius: 18))
     }
 
-    private func normal(showNext: Bool) -> some View {
+    private func normal(showNext: Bool, slim: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(caption).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             Group {
@@ -62,7 +63,7 @@ struct StationView: View {
                 .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
             }
             Spacer(minLength: 2)
-            box
+            box(slim: slim)
             if showNext, isDeparture, let name = moment.nextName {
                 Text("Sedan \(name) \(Display.time(moment.nextTime))")
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
@@ -88,7 +89,7 @@ struct StationView: View {
         }
     }
 
-    private var box: some View {
+    private func box(slim: Bool) -> some View {
         HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 1) {
                 if isDeparture {
@@ -103,7 +104,7 @@ struct StationView: View {
                     Text("Ank \(Display.time(moment.target))").font(.footnote.weight(.semibold)).foregroundStyle(late ? .red : .primary)
                     if let dwell = moment.dwellMinutes {
                         Text("Avg \(Display.time(moment.stop.departure?.planned))").font(.footnote.weight(.semibold))
-                        Text("Uppehåll \(dwell) min").font(.caption2).foregroundStyle(.secondary)
+                        if !slim { Text("Uppehåll \(dwell) min").font(.caption2).foregroundStyle(.secondary) }
                     } else {
                         Text("Du kliver av här").font(.caption2).foregroundStyle(.secondary)
                     }
