@@ -3,28 +3,18 @@ import SwiftUI
 // Min tur: ett tåg per skärm i turens ordning. Pågående tåg väljs automatiskt, kronan bläddrar.
 struct TourPage: View {
     @Environment(AppModel.self) private var model
-    @State private var showList = false
 
     var body: some View {
-        @Bindable var model = model
         content
-            // Följer jag ett tåg står tågnumret redan i kortet, så rubriken blir tom (eller bara "Demo")
-            .navigationTitle(model.follow == nil ? "Min tur" + (model.demo != nil ? " · demo" : "") : "")
+            // Ingen rubrik, så att korten får mer plats. Klockslaget syns ändå uppe till höger.
+            // Turens lista ligger på sida två (Annat tåg).
+            .navigationTitle("")
             .navigationDestination(for: Leg.self) { leg in DetailView(leg: leg) }
             .toolbar {
                 // Följt tåg: tåg och slutstation uppe bredvid klockan, där inget scrollar in under
                 if model.follow != nil, let s = model.other {
                     ToolbarItem(placement: .topBarLeading) { TrainPill(status: s) }
                 }
-                if model.follow == nil, let tour = model.tour, tour.trains.count > 1 {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { showList = true } label: { Image(systemName: "list.bullet") }
-                            .accessibilityLabel("Hela turen")
-                    }
-                }
-            }
-            .sheet(isPresented: $showList) {
-                TourListView { id in model.selection = id; showList = false }
             }
     }
 
@@ -64,26 +54,32 @@ struct TourPage: View {
     }
 }
 
-/// Lista över dagens tåg, för att hoppa direkt till ett
-struct TourListView: View {
+/// Dagens tåg i turen, på sida två. Ett tryck visar tåget på huvudsidan.
+struct TourListSection: View {
     @Environment(AppModel.self) private var model
-    var pick: (String) -> Void
 
     var body: some View {
-        List(model.tour?.trains ?? []) { leg in
-            Button { pick(leg.id) } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(leg.train).font(.headline)
-                        Spacer()
-                        if let s = leg.status { StateDot(status: s) }
+        if let trains = model.tour?.trains, !trains.isEmpty {
+            Section("Turen i dag") {
+                ForEach(trains) { leg in
+                    Button {
+                        if model.follow != nil { model.stopFollowing() }
+                        model.selection = leg.id
+                        model.page = .tour
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(leg.train).font(.headline)
+                                Spacer()
+                                if let s = leg.status { StateDot(status: s) }
+                            }
+                            Text("\(Display.time(leg.dep)) \(leg.fromName ?? "") → \(leg.toName ?? "")")
+                                .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        }
                     }
-                    Text("\(Display.time(leg.dep)) \(leg.fromName ?? "") → \(leg.toName ?? "")")
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
         }
-        .navigationTitle("Turen")
     }
 }
 

@@ -18,6 +18,8 @@ struct NowCard: View {
             }
             if let s = leg.status {
                 StatusBody(status: s)
+                // Tågets slutstation med beräknad ankomst, samma rad som för ett följt tåg
+                AheadView(status: s)
             } else {
                 Text(leg.train).font(.title3.weight(.bold))
                 Text("Hittades inte hos Trafikverket").font(.footnote).foregroundStyle(.orange)
