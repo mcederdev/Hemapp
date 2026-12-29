@@ -21,8 +21,8 @@ export const LEAD_MIN = 5            // påminnelse så här många minuter för
 const TRIGGER_FROM = 8 * MIN         // passage 4–8 min före ankomst räknas som utlösare (a)
 const TRIGGER_TO = 4 * MIN
 const TRIGGER_IDEAL = 6 * MIN
-const STALE_PASSAGE = 10 * MIN       // en passage äldre än så skickar ingen notis (då har klockan redan fått veta)
-const DELAY_STEP = 3                 // minuter
+const STALE_PASSAGE = 15 * MIN       // en passage äldre än så skickar ingen notis (då har klockan redan fått veta)
+const DELAY_STEP = 6   // förseningsnotis bara när tåget tappat mer än 5 min sedan förra                 // minuter
 
 const hm = (ms) => (Number.isFinite(ms) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)) : '')
 
@@ -70,13 +70,12 @@ export function pushAlerts(run, status, opts = {}) {
       const planned = plannedOf(arr)
       if (!Number.isFinite(planned)) continue
       let eta = Number.isFinite(estimatedOf(arr)) ? estimatedOf(arr) : planned + delay * MIN
-      let fire = eta - now <= LEAD_MIN * MIN + 30_000
+      // Har tåget passerat driftplatsen före uppehållet räknas ankomsten därifrån (säkrare).
+      // Notisen kommer ändå alltid 5 min före: ligger punkten 8 min bort väntar den 3 min.
       const trig = triggerFor(all, arr)
       const passedAt = trig ? actualOf(trig.r) : NaN
-      if (Number.isFinite(passedAt) && now - passedAt < STALE_PASSAGE) {
-        eta = passedAt + trig.gap
-        fire = true
-      }
+      if (Number.isFinite(passedAt) && now - passedAt < STALE_PASSAGE) eta = passedAt + trig.gap
+      const fire = eta - now <= LEAD_MIN * MIN + 30_000
       const left = Math.round((eta - now) / MIN)
       if (!fire || left < 1 || left > 15) continue
       const dep = rows.find((r) => r.LocationSignature === arr.LocationSignature && !isArrival(r) && plannedOf(r) >= planned)
