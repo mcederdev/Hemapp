@@ -27,9 +27,16 @@ struct NowCard: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error, compact: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Gamla uppgifter / inget nät: uppe till höger på raden med tågnumret, där det är tomt.
+        // Längst ner krockar raden med sidprickarna och klockans rundade hörn.
+        .overlay(alignment: .topTrailing) {
+            FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error, compact: true)
+                .fixedSize()
+                .padding(.top, 6)
+                .padding(.trailing, 12)   // fri från kronans sidprickar
+        }
         .padding(.horizontal, 2)
         .contentShape(Rectangle())
     }
