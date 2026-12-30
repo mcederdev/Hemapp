@@ -373,13 +373,16 @@ async function pushTick(key: string) {
     const state = states.get(d.id) ?? structuredClone(d.push_state || {})
     states.set(d.id, state)
     if (!d.push_token) continue
-    const run = pickRun(groupRuns(data[w.train].rows), w.date ? { date: w.date, owner: 'SJ', dep: (w as any).depLocal } : {}, now)
+    const runs = groupRuns(data[w.train].rows)
+    const run = pickRun(runs, w.date ? { date: w.date, owner: 'SJ', dep: (w as any).depLocal } : {}, now)
     if (!run) continue
     const ends = w.date ? legEnds(run, w as any, st.stations) : { fromSig: null, toSig: null }
     const status = await fullStatus(key, run, data[w.train], st, now, { toSig: ends.toSig, causes: false })
     const memKey = `${run.train}|${run.date}`
     state.trains ??= {}; state.sent ??= {}
-    const { alerts, memory } = pushAlerts(run, status, { fromSig: ends.fromSig, toSig: ends.toSig, memory: state.trains[memKey], now, name })
+    // Samma tåg dagen innan visar hur mycket luft tidtabellen har in mot stationen
+    const before = runs.filter((r: any) => r.date === addDays(run.date, -1) && r.owner === run.owner)[0]?.rows ?? null
+    const { alerts, memory } = pushAlerts(run, status, { before, fromSig: ends.fromSig, toSig: ends.toSig, memory: state.trains[memKey], now, name })
     state.trains[memKey] = { ...memory, at: now }
     state.acked ??= {}
     for (const a of alerts) {
@@ -387,7 +390,7 @@ async function pushTick(key: string) {
       const prev = typeof state.sent[a.key] === 'number' ? { at: state.sent[a.key], n: 1, last: state.sent[a.key] } : state.sent[a.key]
       if (prev && (state.acked[a.key] || !REPEAT_KINDS.has(a.kind) || prev.n >= REPEAT_MAX || now - prev.last < REPEAT_EVERY)) continue
       const res = await apnsSend(d, a)
-      if (res === 'ok') { state.sent[a.key] = { at: prev?.at ?? now, n: (prev?.n ?? 0) + 1, last: now }; sent++; state.ok = true }
+      if (res === 'ok') { state.sent[a.key] = { at: prev?.at ?? now, n: (prev?.n ?? 0) + 1, last: now, why: prev?.why ?? (a as any).why }; sent++; state.ok = true }
       if (res === 'gone') { d.push_token = null; break }
     }
   }
