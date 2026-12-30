@@ -9,8 +9,24 @@ struct NowCard: View {
     var tourDone = false
     var fetchedAt: Date?
     var error: FetchError?
+    var breaks: [Break] = []     // raster som visas i det här kortet
+    var breakLeg: Leg?           // nästa tåg efter rasten
 
     var body: some View {
+        // Byter mellan rast, station och vanligt kort av sig själv, också mellan hämtningarna
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let now = context.date
+            if let rest = BreakLogic.current(breaks, now: now) {
+                frame { BreakView(rest: rest, leg: breakLeg, now: now) }
+            } else if leg.done != true, let s = leg.status, let m = StationLogic.moment(s, from: leg.fromSig, until: leg.toSig, now: now) {
+                frame { StationView(moment: m, status: s) }
+            } else {
+                frame { card }
+            }
+        }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 4) {
             if tourDone && index == count - 1 {
                 Label("Turen är klar", systemImage: "checkmark.circle.fill")
@@ -18,6 +34,8 @@ struct NowCard: View {
             }
             if let s = leg.status {
                 StatusBody(status: s)
+                // Tågets slutstation med beräknad ankomst, samma rad som för ett följt tåg
+                AheadView(status: s)
             } else {
                 Text(leg.train).font(.title3.weight(.bold))
                 Text("Hittades inte hos Trafikverket").font(.footnote).foregroundStyle(.orange)
@@ -25,9 +43,20 @@ struct NowCard: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error)
         }
+    }
+
+    private func frame(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Gamla uppgifter / inget nät: uppe till höger på raden med tågnumret, där det är tomt.
+        // Längst ner krockar raden med sidprickarna och klockans rundade hörn.
+        .overlay(alignment: .topTrailing) {
+            FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error, compact: true)
+                .fixedSize()
+                .padding(.top, 6)
+                .padding(.trailing, 12)   // fri från kronans sidprickar
+        }
         .padding(.horizontal, 2)
         .contentShape(Rectangle())
     }
@@ -49,7 +78,13 @@ struct StatusBody: View {
             // Med nedräkning säger den redan att tåget är i tid, så raden med "I tid" behövs inte (kortet får plats)
             if countdown == nil { HStack(spacing: 6) {
                 DelayBadge(minutes: status.delayMinutes, state: status.state)
-                if let speed = Display.speed(status), !dimmed {
+                // En störning längre fram tar farthens plats, så att kortet inte blir högre. Allt om den står i detaljerna.
+                if let w = Display.warning(status) {
+                    Label(w.place, systemImage: "exclamationmark.triangle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.orange).lineLimit(1).minimumScaleFactor(0.6)
+                        .accessibilityLabel("Störning längre fram: \(w.title), \(w.place)")
+                } else if let speed = Display.speed(status), !dimmed {
                     Text(speed).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
             } }
@@ -81,7 +116,8 @@ struct PrimaryBox: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(primary.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 Text(primary.stop.name).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
-                TimesView(time: primary.time)
+                TimesView(time: primary.time, small: true)
+                if let x = primary.stop.exchangeText { Text(x).font(.caption2).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7) }
             }
             .layoutPriority(1)   // station och tider går före spårrubriken på små klockor
             Spacer(minLength: 2)
@@ -93,10 +129,11 @@ struct PrimaryBox: View {
                         .font(.system(size: trackSize, weight: .bold, design: .rounded))
                         .minimumScaleFactor(0.5).lineLimit(1)
                         .contentTransition(.numericText())
+                    if let side = primary.stop.sideText { SideTag(text: side) }
                 }
                 .foregroundStyle(primary.stop.isTrackChanged ? .orange : .primary)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(primary.stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)")
+                .accessibilityLabel((primary.stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)") + primary.stop.sideLabel)
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
@@ -104,9 +141,19 @@ struct PrimaryBox: View {
     }
 }
 
+/// Avstigningssida i färdriktningen, under spårnumret
+struct SideTag: View {
+    var text: String
+    var body: some View {
+        Text(text).font(.footnote.weight(.bold)).foregroundStyle(.cyan)
+            .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2)
+    }
+}
+
 /// Tidtabellstid, överstruken och med beräknad tid i orange när tåget är sent
 struct TimesView: View {
     var time: StopTime?
+    var small = false
     var body: some View {
         let late = Display.isLate(time)
         HStack(spacing: 5) {
@@ -117,7 +164,7 @@ struct TimesView: View {
                 Text(Display.time(time?.estimated ?? time?.actual)).foregroundStyle(.red)
             }
         }
-        .font(.body.monospacedDigit().weight(.semibold))
+        .font((small ? Font.callout : .body).monospacedDigit().weight(.semibold))
         .lineLimit(1).minimumScaleFactor(0.8)   // båda tiderna ska alltid synas hela
         .accessibilityLabel(late ? "Tidtabell \(Display.time(time?.planned)), beräknad \(Display.time(time?.estimated ?? time?.actual))" : "Klockan \(Display.time(time?.planned))")
     }

@@ -25,6 +25,7 @@ struct DelayBadge: View {
 struct FreshnessLine: View {
     var fetchedAt: Date?
     var error: FetchError?
+    var compact = false   // turens kort: kort text, står uppe till höger bredvid tågnumret
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -39,14 +40,25 @@ struct FreshnessLine: View {
             .font(.caption2.weight(stale ? .semibold : .regular))
             .foregroundStyle(stale || error != nil ? .orange : .secondary)
             .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label(stale: stale, now: context.date))
             }
         }
     }
 
     private func text(stale: Bool, now: Date) -> String {
         let at = fetchedAt.map { Display.time($0) } ?? "–"
-        if error == .offline { return "Inget nät · \(at)" }
-        if stale { return "Gammal · \(at), \(Freshness.ageText(fetchedAt, now: now))" }
+        // Kompakt (turens kort): bara ikonen och klockslaget, så att den får plats bredvid tågnumret även på 42 mm
+        if error == .offline { return compact ? at : "Inget nät · \(at)" }
+        if stale { return compact ? at : "Gammal · \(at), \(Freshness.ageText(fetchedAt, now: now))" }
+        return "Hämtat \(at)"
+    }
+
+    private func label(stale: Bool, now: Date) -> String {
+        let at = fetchedAt.map { Display.time($0) } ?? "okänd tid"
+        if error == .offline { return "Inget nät, senast \(at)" }
+        if stale { return "Gamla uppgifter från \(at)" }
         return "Hämtat \(at)"
     }
 }

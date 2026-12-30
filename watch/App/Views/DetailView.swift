@@ -30,6 +30,11 @@ struct DetailView: View {
                     ForEach(stops, id: \.self) { stop in StopRow(stop: stop) }
                 }
                 .id("kommande")
+                if let ahead = s.disruptions, !ahead.isEmpty {
+                    Section("Störning på vägen") {
+                        ForEach(ahead, id: \.self) { d in DisruptionRow(item: d) }
+                    }
+                }
                 let reasons = s.reasons ?? [], maybe = s.possibleReasons ?? []
                 if !reasons.isEmpty || !maybe.isEmpty {
                     Section("Orsak") {
@@ -38,13 +43,13 @@ struct DetailView: View {
                         }
                         ForEach(maybe, id: \.self) { m in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Möjlig orsak").font(.caption2).foregroundStyle(.secondary)
+                                Text(m.heading).font(.caption2).foregroundStyle(m.own == true ? .orange : .secondary)
                                 Text(m.text).font(.footnote)
-                                Text([m.place, m.at.map { Display.time($0) }].compactMap { $0 }.joined(separator: " · "))
+                                Text([m.placeName ?? m.place, m.at.map { Display.time($0) }].compactMap { $0 }.joined(separator: " · "))
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
                         }
-                        if !maybe.isEmpty {
+                        if maybe.contains(where: { $0.own != true }) {
                             Text("En möjlig orsak är en händelse på samma plats och ungefär samma tid. Den kan gälla ett annat tåg.")
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
@@ -68,6 +73,21 @@ struct DetailView: View {
     }
 }
 
+/// En störning som tåget är på väg mot: vad, var, när tåget är där och när den väntas vara över
+struct DisruptionRow: View {
+    var item: Disruption
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(item.title, systemImage: "exclamationmark.triangle.fill")
+                .font(.footnote.weight(.semibold)).foregroundStyle(item.major == true ? .orange : .primary)
+            Text(item.eta.map { "\(item.place) · du är där \(Display.time($0))" } ?? item.place).font(.caption2)
+            if let u = item.until { Text("Väntas klart \(Display.dayTime(u))").font(.caption2).foregroundStyle(.secondary) }
+            if let t = item.text { Text(t).font(.caption2).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// Ett uppehåll tåget redan har lämnat: grått, med verklig tid
 struct PassedRow: View {
     var stop: Stop
@@ -81,6 +101,7 @@ struct PassedRow: View {
                     Text(Display.time(t?.actual ?? t?.planned)).font(.footnote.monospacedDigit())
                     if late != 0 { Text(late > 0 ? "+\(late)" : "\(late)").font(.caption2.monospacedDigit()) }
                 }
+                if let x = stop.exchangeText { Text(x).font(.caption2) }
             }
             Spacer(minLength: 2)
             if let track = stop.track { Text(track).font(.footnote.weight(.semibold).monospacedDigit()) }
@@ -95,20 +116,22 @@ struct PassedRow: View {
 struct StopRow: View {
     var stop: Stop
     var body: some View {
-        let time = stop.arrival ?? stop.departure
+        let time = stop.shownTime
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(stop.name).font(.footnote.weight(.semibold)).strikethrough(stop.isCanceled)
                 TimesView(time: time).font(.footnote)
+                if let x = stop.exchangeText { Text(x).font(.caption2).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7) }
             }
             Spacer(minLength: 2)
             if let track = stop.track {
                 VStack(spacing: 0) {
                     if stop.isTrackChanged { Text("Nytt").font(.system(size: 9, weight: .semibold)) }
                     Text(track).font(.title3.weight(.bold).monospacedDigit())
+                    if let side = stop.sideText { SideTag(text: side) }
                 }
                 .foregroundStyle(stop.isTrackChanged ? .orange : .primary)
-                .accessibilityLabel(stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)")
+                .accessibilityLabel((stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)") + stop.sideLabel)
             }
         }
         .accessibilityElement(children: .combine)

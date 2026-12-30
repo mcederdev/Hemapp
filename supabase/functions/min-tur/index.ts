@@ -15,8 +15,8 @@
 // Trafikverkets nyckel ligger som secret TRAFIKVERKET_API_KEY och skrivs aldrig ut eller loggas.
 // Apples push-nyckel ligger som secrets APNS_KEY (innehållet i .p8-filen), APNS_KEY_ID och APNS_TEAM_ID. Loggas aldrig.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
-import { tourPlan, tourTrains } from './turregister.js'
-import { groupRuns, pickRun, trainStatus, tourState, legEnds } from './live.js'
+import { tourPlan, tourTrains, hhmm } from './turregister.js'
+import { groupRuns, pickRun, trainStatus, tourState, legEnds, myArrival, tourBreaks, breakTimes, routeFrom, routeStops, sisterTrains, nameCauses } from './live.js'
 import { pushAlerts } from './push.js'
 
 const TZ = 'Europe/Stockholm'
@@ -82,7 +82,7 @@ async function ask(key: string, queries: string) {
 }
 const pick = (res: any[], k: string) => res.flatMap((x) => x?.[k] || [])
 
-let statics: { at: number, stations: Record<string, { name: string, lon: number | null, lat: number | null }>, codes: Record<string, string> } | null = null
+let statics: { at: number, stations: Record<string, { name: string, lon: number | null, lat: number | null }>, codes: Record<string, string>, sides: Record<string, any> } | null = null
 async function loadStatic(key: string) {
   if (statics && Date.now() - statics.at < STATIC_TTL) return statics
   const res = await ask(key,
@@ -95,11 +95,17 @@ async function loadStatic(key: string) {
   }
   const codes: Record<string, string> = {}
   for (const c of pick(res, 'ReasonCode')) if (c.Code && c.Level3Description) codes[c.Code] = c.Level3Description
-  statics = { at: Date.now(), stations, codes }
+  // Vilken sida plattformen ligger på, per station och spår. Saknas listan visas ingen sida.
+  let sides = {}
+  try {
+    const { data } = await db.from('app_secrets').select('value').eq('name', 'platform_sides').maybeSingle()
+    if (data?.value) sides = JSON.parse(data.value)
+  } catch (e) { console.error('min-tur sidor', (e as Error)?.message) }
+  statics = { at: Date.now(), stations, codes, sides }
   return statics
 }
 
-let eventCache: { at: number, events: any[] } | null = null
+let eventCache: { at: number, events: any[], operative: any[] } | null = null
 const trainCache = new Map<string, { at: number, rows: any[], positions: any[] }>()
 
 /** Hämtar tågen (som inte redan är cachade) med en fråga. from/to = avgångsdagar. */
@@ -116,12 +122,12 @@ async function loadTrains(key: string, trains: string[], from: string, to: strin
         `<IN name="AdvertisedTrainIdent" value="${esc(todo.join(','))}"/>` + // också driftplatser utan resandeutbyte (Advertised false)
         `<GTE name="ScheduledDepartureDateTime" value="${from}"/><LT name="ScheduledDepartureDateTime" value="${addDays(to, 1)}"/></AND></FILTER>` +
         inc(['AdvertisedTrainIdent', 'Advertised', 'ScheduledDepartureDateTime', 'InformationOwner', 'ActivityType', 'LocationSignature', 'AdvertisedTimeAtLocation', 'EstimatedTimeAtLocation',
-          'TimeAtLocation', 'TimeAtLocationWithSeconds', 'TrackAtLocation', 'Canceled', 'Deviation', 'FromLocation', 'ToLocation', 'TypeOfTraffic']) + `</QUERY>` +
+          'TimeAtLocation', 'TimeAtLocationWithSeconds', 'TrackAtLocation', 'Canceled', 'Deviation', 'FromLocation', 'ToLocation', 'TypeOfTraffic', 'OperationalTrainNumber']) + `</QUERY>` +
         `<QUERY objecttype="TrainPosition" namespace="järnväg.trafikinfo" schemaversion="1.1"><FILTER><AND>` +
         `<IN name="Train.AdvertisedTrainNumber" value="${esc(todo.join(','))}"/><EQ name="Status.Active" value="true"/><GTE name="ModifiedTime" value="${recent}"/></AND></FILTER></QUERY>`
     }
     if (needEvents) q += `<QUERY objecttype="RailwayEvent" namespace="ols.open" schemaversion="1.0"><FILTER><GTE name="StartDateTime" value="${new Date(now - 9 * 3_600_000).toISOString()}"/></FILTER></QUERY>`
-    const res = await ask(key, q)
+    const [res, operative] = await Promise.all([ask(key, q), needEvents ? loadOperative(key) : null])
     const ann = pick(res, 'TrainAnnouncement'), pos = pick(res, 'TrainPosition')
     if (todo.length) await addTechnical(key, todo, from, to, ann)
     for (const t of todo) {
@@ -130,10 +136,88 @@ async function loadTrains(key: string, trains: string[], from: string, to: strin
         positions: pos.filter((p: any) => String(p.Train?.AdvertisedTrainNumber) === t)
       })
     }
-    if (needEvents) eventCache = { at: now, events: pick(res, 'RailwayEvent') }
+    if (needEvents) eventCache = { at: now, events: pick(res, 'RailwayEvent'), operative: operative ?? eventCache?.operative ?? [] }
     if (trainCache.size > 500) for (const [k, v] of trainCache) if (now - v.at > TRAIN_TTL * 4) trainCache.delete(k)
   }
   return Object.fromEntries(trains.map((t) => [t, trainCache.get(cacheKey(t))!]))
+}
+
+// Större pågående störningar (signalfel i Alvesta och liknande). Egen fråga, så att ett fel här aldrig stoppar tågen.
+async function loadOperative(key: string) {
+  try {
+    return pick(await ask(key, `<QUERY objecttype="OperativeEvent" namespace="ols.open" schemaversion="1.0"><FILTER><EQ name="EventState" value="1"/></FILTER><EXCLUDE>TrafficImpact.SelectedSection</EXCLUDE></QUERY>`), 'OperativeEvent')
+  } catch (e) {
+    console.error('min-tur störningar', (e as Error)?.message)
+    return null
+  }
+}
+
+// Driftplatserna på vägen (routeFrom). Sparas i 6 timmar. Saknas de letas störningar bara vid uppehållen.
+const ROUTE_TTL = 6 * 3_600_000
+const routeCache = new Map<string, { at: number, route: any[] | null }>()
+async function loadRoute(key: string, run: any) {
+  const k = `${run.train}|${run.date}`
+  const hit = routeCache.get(k)
+  if (hit && Date.now() - hit.at < (hit.route ? ROUTE_TTL : 10 * 60_000)) return hit.route
+  let route: any[] | null = null
+  try {
+    const today = localDay(new Date()), from = addDays(today, -2)
+    const query = (filter: string, to: string) => `<QUERY objecttype="TrainAnnouncement" namespace="Rail.TrafficInfo" schemaversion="2.0"><FILTER><AND>${filter}` +
+      `<GTE name="ScheduledDepartureDateTime" value="${from}"/><LT name="ScheduledDepartureDateTime" value="${to}"/></AND></FILTER>` +
+      inc(['AdvertisedTrainIdent', 'Advertised', 'ScheduledDepartureDateTime', 'LocationSignature', 'AdvertisedTimeAtLocation']) + `</QUERY>`
+    const stops = routeStops(run)
+    const byTrain = async (trains: string[]) => pick(await ask(key, query(`<IN name="AdvertisedTrainIdent" value="${esc(trains.join(','))}"/>`, today)), 'TrainAnnouncement')
+    let pool = await byTrain([run.train])
+    let r = routeFrom(stops, pool)
+    if (r.missing.length) {
+      const sigs = [...new Set(r.missing.flat())].filter((s) => /^[\p{L}\d]+$/u.test(s))
+      const others = pick(await ask(key, query(`<EQ name="Advertised" value="true"/><IN name="LocationSignature" value="${sigs.join(',')}"/>`, today)), 'TrainAnnouncement')
+      const trains = sisterTrains(r.missing, others)
+      if (trains.length) { pool = pool.concat(await byTrain(trains)); r = routeFrom(stops, pool) }
+    }
+    route = r.route
+  } catch (e) {
+    console.error('min-tur sträcka', (e as Error)?.message)
+  }
+  routeCache.set(k, { at: Date.now(), route })
+  if (routeCache.size > 300) routeCache.delete(routeCache.keys().next().value!)
+  return route
+}
+
+// Vilket tåg en händelse beror på. Trafikverkets öppna data saknar det, men 1409.se har tågnumret (OTN) för samma EventId.
+// Tjänsten är inofficiell: svarar den inte visas händelsen som en möjlig orsak precis som förut. Bara händelsens id skickas dit.
+const ownerCache = new Map<string, { at: number, owner: { otn: string, train: string | null } | null }>()
+async function eventOwner(key: string, id: string) {
+  const hit = ownerCache.get(id)
+  if (hit && Date.now() - hit.at < (hit.owner ? 6 * 3_600_000 : 3 * 60_000)) return hit.owner
+  let owner: { otn: string, train: string | null } | null = null
+  try {
+    const r = await fetch(`https://api.tydalsystems.se/1409/event.php?key=null&eventID=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(3000) })
+    const otn = r.ok ? String((await r.json())?.event?.tagNr ?? '') : ''
+    if (/^\d{1,6}$/.test(otn)) {
+      // Tågnumret som resenärer och turen använder (OTN 11073 = tåg 1073)
+      const today = localDay(new Date())
+      const rows = await ask(key, `<QUERY objecttype="TrainAnnouncement" namespace="Rail.TrafficInfo" schemaversion="2.0" limit="1"><FILTER><AND><EQ name="OperationalTrainNumber" value="${otn}"/>` +
+        `<GTE name="ScheduledDepartureDateTime" value="${addDays(today, -1)}"/><LT name="ScheduledDepartureDateTime" value="${addDays(today, 1)}"/></AND></FILTER>${inc(['AdvertisedTrainIdent'])}</QUERY>`)
+        .then((x) => pick(x, 'TrainAnnouncement')).catch(() => [])
+      owner = { otn, train: rows[0]?.AdvertisedTrainIdent ?? null }
+    }
+  } catch { /* 1409 svarar inte: ingen koppling */ }
+  ownerCache.set(id, { at: Date.now(), owner })
+  if (ownerCache.size > 500) ownerCache.delete(ownerCache.keys().next().value!)
+  return owner
+}
+
+/** Hela svaret för ett tåg: läget, störningar på vägen och vilket tåg som orsakat förseningen. */
+async function fullStatus(key: string, run: any, entry: any, st: any, now: number, opts: { toSig?: string | null, causes?: boolean } = {}) {
+  const route = await loadRoute(key, run)
+  const status: any = trainStatus(run, positionFor(entry.positions, run.date), {
+    ...st, events: eventCache?.events ?? [], operative: eventCache?.operative ?? [], route, toSig: opts.toSig, now, fetchedAt: entry.at
+  })
+  if (opts.causes === false || !status.possibleReasons.length) return status
+  const ids = status.possibleReasons.map((p: any) => p.eventId).filter(Boolean).slice(0, 5)
+  const owners = Object.fromEntries(await Promise.all(ids.map(async (id: string) => [id, await eventOwner(key, id)])))
+  return nameCauses(status, run, owners)
 }
 
 // Teknisk tid (t.ex. 18:31 när den annonserade är 18:30). Egen fråga, så att ett fel här aldrig stoppar resten.
@@ -190,6 +274,7 @@ async function myLegs(who: Who, date: string) {
   const ids = who.members.map((m) => m.id)
   const legs: any[] = []
   const titles: string[] = []
+  const breaks: any[] = []
   const { data: regRows } = await db.from('tour_registers').select('member_id, month, tours').in('member_id', ids)
   const regs: Record<string, any> = {}
   for (const r of regRows ?? []) regs[r.month] = r
@@ -203,6 +288,13 @@ async function myLegs(who: Who, date: string) {
     if (d1 > date || d2 < date) continue
     const plan = tourPlan(regs, e.title, d1, d2, mins(localTime(new Date(e.starts_at))))
     titles.push(e.title)
+    // Minuter från startdagens midnatt → ISO
+    const abs = (day: string, m: number) => localIso(addDays(day, Math.floor(m / 1440)), hhmm(m % 1440))
+    for (const b of tourBreaks(plan)) {
+      const start = abs(b.day, b.start), leaveAt = abs(b.day, b.leave)
+      if (localDay(new Date(start)) !== date && localDay(new Date(leaveAt)) !== date) continue
+      breaks.push({ kind: b.kind, start, leaveAt, prev: b.prev && `${b.prev.train}|${b.prev.day}`, next: `${b.next.train}|${b.next.day}`, nextTrain: b.next.train, nextDep: abs(b.day, b.next.dep) })
+    }
     for (const t of tourTrains(plan)) {
       if (t.depDay !== date && t.arrDay !== date) continue
       // Tjänstetågen 8xxxx (t.ex. till Köpenhamn) heter något annat hos Trafikverket. De följs med tågnummer i klockan.
@@ -214,6 +306,7 @@ async function myLegs(who: Who, date: string) {
   const seen = new Set<string>()
   return {
     titles: [...new Set(titles)],
+    breaks: breaks.sort((a, b) => a.start.localeCompare(b.start)),
     legs: legs.filter((l) => { const k = `${l.train}|${l.date}`; if (seen.has(k)) return false; seen.add(k); return true })
   }
 }
@@ -283,7 +376,7 @@ async function pushTick(key: string) {
     const run = pickRun(groupRuns(data[w.train].rows), w.date ? { date: w.date, owner: 'SJ', dep: (w as any).depLocal } : {}, now)
     if (!run) continue
     const ends = w.date ? legEnds(run, w as any, st.stations) : { fromSig: null, toSig: null }
-    const status = trainStatus(run, positionFor(data[w.train].positions, run.date), { ...st, events: eventCache?.events ?? [], now, fetchedAt: data[w.train].at })
+    const status = await fullStatus(key, run, data[w.train], st, now, { toSig: ends.toSig, causes: false })
     const memKey = `${run.train}|${run.date}`
     state.trains ??= {}; state.sent ??= {}
     const { alerts, memory } = pushAlerts(run, status, { fromSig: ends.fromSig, toSig: ends.toSig, memory: state.trains[memKey], now, name })
@@ -419,28 +512,30 @@ Deno.serve(async (req) => {
       const now = Date.now()
       const run = pickRun(groupRuns(data[train].rows), date ? { date } : {}, now)
       if (!run) return fail(404, 'not_found', date ? `Tåg ${train} finns inte ${date}` : `Tåg ${train} hittades inte i går eller i dag`)
-      return json(trainStatus(run, positionFor(data[train].positions, run.date), { ...st, events: eventCache?.events ?? [], now, fetchedAt: data[train].at }))
+      return json(await fullStatus(key, run, data[train], st, now))
     }
 
     if (action === 'mine') {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : today
-      const { titles, legs } = await myLegs(who, date)
+      const { titles, legs, breaks } = await myLegs(who, date)
       if (legs.length) {
         const trains = [...new Set(legs.map((l) => l.train))]
         const [st, data] = await Promise.all([loadStatic(key), loadTrains(key, trains, addDays(date, -1), date)])
         const now = Date.now()
-        for (const l of legs) {
+        await Promise.all(legs.map(async (l) => {
           const run = pickRun(groupRuns(data[l.train].rows), { date: l.date, owner: 'SJ', dep: l.depLocal }, now)
           // Min del av tåget: stationerna där turen börjar och slutar, med namn från Trafikverket när tiderna stämmer
           Object.assign(l, legEnds(run, l, st.stations))
-          l.status = run ? trainStatus(run, positionFor(data[l.train].positions, run.date), { ...st, events: eventCache?.events ?? [], now, fetchedAt: data[l.train].at }) : null
+          l.status = run ? await fullStatus(key, run, data[l.train], st, now, { toSig: (l as any).toSig }) : null
           if (!run) l.error = 'not_found'
+          l.done = !!myArrival(l)?.actual   // framme där min del slutar, även om tåget kör vidare
           delete l.depLocal; delete l.arrLocal
-        }
+        }))
         legs.sort((a, b) => statusTime(a) - statusTime(b))
       }
+      const outBreaks = breaks.map(({ prev, ...b }) => ({ ...b, ...breakTimes(b, legs.find((l) => `${l.train}|${l.date}` === prev)) }))
       // push: servern har levererat notiser till den här klockan, så klockan behöver inga egna påminnelser
-      return json({ date, tours: titles, ...tourState(legs), trains: legs, fetchedAt: new Date().toISOString(), push: who.push ?? false })
+      return json({ date, tours: titles, ...tourState(legs), trains: legs, breaks: outBreaks, fetchedAt: new Date().toISOString(), push: who.push ?? false })
     }
 
     return fail(400, 'action', 'Okänd åtgärd')

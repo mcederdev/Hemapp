@@ -81,7 +81,7 @@ final class DisplayTests: XCTestCase {
     func testPrimaryStopPerState() {
         let now = Date()
         XCTAssertEqual(Display.primary(Demo.status(train: "1", scenario: .notDeparted, now: now))?.title, "Avgår")
-        XCTAssertEqual(Display.primary(Demo.status(train: "1", scenario: .running, now: now))?.title, "Nästa uppehåll")
+        XCTAssertEqual(Display.primary(Demo.status(train: "1", scenario: .running, now: now))?.title, "Nästa")
         XCTAssertNil(Display.primary(Demo.status(train: "1", scenario: .canceled, now: now)))
         XCTAssertTrue(Display.isLate(Demo.status(train: "1", scenario: .running, now: now).next?.arrival))
     }
@@ -176,6 +176,123 @@ final class PassedStopsTests: XCTestCase {
         var old = s; old.passedStops = nil
         XCTAssertNil(try dec.decode(TrainStatus.self, from: enc.encode(old)).passedStops)
         XCTAssertEqual(try dec.decode(TrainStatus.self, from: enc.encode(s)).passedStops?.count, 2)
+    }
+}
+
+// Stationsvyn och rastvyn (påhittade tåg)
+final class MomentTests: XCTestCase {
+    let start = Date(timeIntervalSince1970: 1_798_000_000)
+    private func phase(_ seconds: TimeInterval) -> StationMoment.Phase? {
+        let now = start.addingTimeInterval(seconds)
+        return StationLogic.moment(Demo.stationTour(start: start, now: now).trains[0].status, now: now)?.phase
+    }
+
+    func testStationPhasesInOrder() {
+        XCTAssertEqual(phase(10), .arriving)
+        XCTAssertEqual(phase(70), .departing)
+        XCTAssertEqual(phase(95), .final)
+        XCTAssertEqual(phase(125), .now)        // avgången rapporteras med fördröjning: inte "sen" direkt
+        XCTAssertEqual(phase(190), .overdue)
+        XCTAssertNil(phase(220))                // har gått, långt till nästa: vanliga kortet
+    }
+
+    func testArrivalNotReportedYet() {
+        let s = Demo.stationTour(start: start, now: start).trains[0].status
+        XCTAssertEqual(StationLogic.moment(s, now: start.addingTimeInterval(80))?.phase, .due)
+        XCTAssertNil(StationLogic.moment(s, now: start.addingTimeInterval(-6 * 60)))
+    }
+
+    func testStationContent() {
+        let now = start.addingTimeInterval(70)
+        let m = StationLogic.moment(Demo.stationTour(start: start, now: now).trains[0].status, now: now)
+        XCTAssertEqual(m?.target, start.addingTimeInterval(120))
+        XCTAssertEqual(m?.dwellMinutes, 1)
+        XCTAssertEqual(m?.technical, start.addingTimeInterval(180))
+        XCTAssertEqual(m?.nextName, "Alvesta")
+    }
+
+    func testOnlyMyPartOfTheTrain() {
+        let s = Demo.stationTour(start: start, now: start).trains[0].status
+        XCTAssertNil(StationLogic.moment(s, from: "Av", now: start))         // jag kliver på först i Alvesta
+        XCTAssertNil(StationLogic.moment(s, until: "Hm", now: start)?.dwellMinutes)   // jag kliver av här
+        let at = Demo.stationTour(start: start, now: start.addingTimeInterval(70)).trains[0].status
+        XCTAssertNil(StationLogic.moment(at, until: "Hm", now: start.addingTimeInterval(70)))
+    }
+
+    func testBreakFromArrivalUntilIMustLeave() throws {
+        let tour = Demo.restTour(start: start, now: start)
+        let b = try XCTUnwrap(BreakLogic.current(tour.breaks, now: start))
+        XCTAssertFalse(BreakLogic.isSoon(b, now: start))
+        XCTAssertTrue(BreakLogic.isSoon(b, now: start.addingTimeInterval(61)))
+        XCTAssertNil(BreakLogic.current(tour.breaks, now: start.addingTimeInterval(360)))
+        XCTAssertEqual(BreakLogic.host(b, in: tour), tour.trains[1].id)
+        XCTAssertEqual(BreakLogic.boarding(tour.trains[1]).track, "4")
+        let alert = AlertPlan.breaks(tour, now: start)
+        XCTAssertEqual(alert.map(\.fireAt), [start.addingTimeInterval(60)])
+        XCTAssertTrue(alert.first?.body.contains("spår 4") ?? false)
+    }
+
+    func testDecodesBreaksFromServer() throws {
+        let json = #"{"date":"2026-12-28","tours":["M1L526"],"state":"active","current":0,"trains":[],"breaks":[{"kind":"rast","start":"2026-12-28T09:05:00.000Z","leaveAt":"2026-12-28T09:58:00.000Z","next":"527|2026-12-28","nextTrain":"527","nextDep":"2026-12-28T10:05:00.000Z","lateMinutes":0,"showFrom":"2026-12-28T08:56:00.000Z"}],"fetchedAt":"2026-12-28T09:00:00.000Z"}"#
+        let t = try JSON.decoder.decode(Tour.self, from: Data(json.utf8))
+        XCTAssertEqual(t.breaks?.first?.next, "527|2026-12-28")
+        XCTAssertNotNil(BreakLogic.current(t.breaks, now: JSON.parseDate("2026-12-28T09:00:00.000Z")!))
+    }
+}
+
+final class ExchangeTests: XCTestCase {
+    func testExchangeText() throws {
+        let json = #"{"signature":"Lu","name":"Lund C","arrival":null,"departure":null,"exchange":"boarding"}"#
+        var stop = try JSON.decoder.decode(Stop.self, from: Data(json.utf8))
+        XCTAssertEqual(stop.exchangeText, "Endast påstigande")
+        stop.exchange = "alighting"
+        XCTAssertEqual(stop.exchangeText, "Endast avstigande")
+        stop.exchange = nil
+        XCTAssertNil(stop.exchangeText)
+    }
+
+    func testDepartureNeverBeforeArrival() {
+        let now = Date()
+        var s = Demo.status(train: "1", scenario: .running, now: now)
+        s.next = Demo.stop("Lu", "Lund C", arr: now.addingTimeInterval(60), dep: now.addingTimeInterval(120), track: "1")
+        s.stops = [s.next!]; s.delayMinutes = 3
+        let m = StationLogic.moment(s, now: now)
+        XCTAssertEqual(m?.phase, .arriving)
+        XCTAssertEqual(m?.shownDeparture, m?.target)
+    }
+
+    func testSide() throws {
+        var stop = try JSON.decoder.decode(Stop.self, from: Data(#"{"signature":"X","name":"X","side":"H"}"#.utf8))
+        XCTAssertEqual(stop.sideText, "Hö")
+        stop.side = "V"
+        XCTAssertEqual(stop.sideText, "Vä")
+        stop.side = nil
+        XCTAssertNil(stop.sideText)
+    }
+}
+
+final class DisruptionTests: XCTestCase {
+    func testDecodesFromServer() throws {
+        let json = #"{"id":"O1","major":true,"title":"Signalfel","text":null,"place":"Alvesta","eta":"2026-12-28T13:28:00.000Z","until":null}"#
+        let d = try JSON.decoder.decode(Disruption.self, from: Data(json.utf8))
+        XCTAssertEqual(d.place, "Alvesta")
+        XCTAssertNil(d.until)
+    }
+
+    func testReasonHeading() throws {
+        func reason(_ extra: String) throws -> PossibleReason {
+            try JSON.decoder.decode(PossibleReason.self, from: Data(#"{"code":"JDM","text":"Fordonsfel"\#(extra)}"#.utf8))
+        }
+        XCTAssertEqual(try reason("").heading, "Möjlig orsak")
+        XCTAssertEqual(try reason(#","own":true"#).heading, "Orsakat av det här tåget")
+        XCTAssertEqual(try reason(#","train":"1073""#).heading, "Tåg 1073")
+    }
+
+    func testBoardingOnlyShowsDeparture() {
+        let s = Demo.status(train: "526", scenario: .disruption, now: .now)
+        XCTAssertEqual(Display.primary(s)?.time, s.next?.departure)
+        XCTAssertEqual(Display.warning(s)?.place, "Alvesta")
+        XCTAssertTrue(AlertPlan.plan(s).first?.body.hasPrefix("Avgång") == true)
     }
 }
 

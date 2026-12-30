@@ -28,18 +28,19 @@ describe('push före uppehåll', () => {
     expect(triggerFor(r.rows, arr).gap).toBe(6 * 60_000)
   })
 
-  it('passerad Mellby (4 min sent) → Hässleholm om 6 min, ankomst 19:22', () => {
+  it('passerad Mellby (4 min sent) → väntar till 5 min före Hässleholm, ankomst 19:22', () => {
     const x = rows({ 'Avgang|M': done('18:30', 4), 'Ankomst|Lu': done('18:42', 4), 'Avgang|Lu': done('18:44', 4), 'Avgang|Mlb': done('19:12', 4), 'Ankomst|Hm': { TrackAtLocation: '3' } })
-    const { alerts } = alertsAt(x, now('19:16'))
-    const stop = alerts.find((a) => a.kind === 'stop')
-    expect(stop.title).toBe('Hässleholm C om 6 min')
+    expect(alertsAt(x, now('19:16')).alerts.some((a) => a.kind === 'stop')).toBe(false)
+    const stop = alertsAt(x, now('19:17')).alerts.find((a) => a.kind === 'stop')
+    expect(stop.title).toBe('Hässleholm C om 5 min')
     expect(stop.body).toBe('Ankomst 19:22 · spår 3')
   })
 
-  it('4 min tidigt vid Mellby → påminnelse direkt, ankomst 19:14', () => {
+  it('4 min tidigt vid Mellby → påminnelse 5 min före, ankomst 19:14', () => {
     const x = rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': done('18:42'), 'Avgang|Lu': done('18:44'), 'Avgang|Mlb': { TimeAtLocation: at('19:08') } })
-    const stop = alertsAt(x, now('19:08')).alerts.find((a) => a.kind === 'stop')
-    expect(stop.title).toBe('Hässleholm C om 6 min')
+    expect(alertsAt(x, now('19:08')).alerts.some((a) => a.kind === 'stop')).toBe(false)
+    const stop = alertsAt(x, now('19:09')).alerts.find((a) => a.kind === 'stop')
+    expect(stop.title).toBe('Hässleholm C om 5 min')
     expect(stop.body).toBe('Ankomst 19:14')
   })
 
@@ -66,14 +67,22 @@ describe('nytt spår och ökad försening', () => {
     expect(t.body).toContain('var spår 3')
   })
 
-  it('försening +3 min sedan sist ger notis, +2 inte', () => {
+  it('försening mer än 5 min sedan sist ger notis, 5 inte', () => {
     const base = { 'Avgang|M': done('18:30', 2), 'Ankomst|Lu': done('18:42', 2), 'Avgang|Lu': done('18:44', 2) }
     const a = alertsAt(rows(base), now('18:50'))
     expect(a.memory.delay).toBe(2)
-    const b = alertsAt(rows({ ...base, 'Avgang|Mlb': done('19:12', 4) }), now('19:16'), { memory: a.memory })
+    const b = alertsAt(rows({ ...base, 'Avgang|Mlb': done('19:12', 7) }), now('19:19'), { memory: a.memory })
     expect(b.alerts.some((x) => x.kind === 'delay')).toBe(false)
-    const c = alertsAt(rows({ ...base, 'Avgang|Mlb': done('19:12', 5) }), now('19:17'), { memory: a.memory })
-    expect(c.alerts.find((x) => x.kind === 'delay').title).toBe('Tåg 506 nu 5 min sent')
-    expect(c.memory.delay).toBe(5)
+    const c = alertsAt(rows({ ...base, 'Avgang|Mlb': done('19:12', 8) }), now('19:20'), { memory: a.memory })
+    expect(c.alerts.find((x) => x.kind === 'delay').title).toBe('Tåg 506 nu 8 min sent')
+    expect(c.memory.delay).toBe(8)
+  })
+})
+
+describe('endast påstigande', () => {
+  it('Lund ger notis 5 min före, fast ankomsten inte är annonserad', () => {
+    const stop = alertsAt(rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': { Advertised: false } }), now('18:37')).alerts.find((a) => a.kind === 'stop')
+    expect(stop.title).toBe('Lund C om 5 min')
+    expect(stop.body).toBe("Avgång 18:44 · endast påstigande")
   })
 })

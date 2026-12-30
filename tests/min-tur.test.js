@@ -1,7 +1,7 @@
 // Tåginfo för klockan (supabase/functions/min-tur). Allt här använder PÅHITTADE svar från Trafikverket,
 // byggda efter datamodellen. Inget är provat mot riktig data i de här testerna.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds } from '../supabase/functions/min-tur/live.js'
+import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses, platformSide } from '../supabase/functions/min-tur/live.js'
 
 const stations = {
   M: { name: 'Malmö C', lon: 13.0007, lat: 55.6096 },
@@ -238,7 +238,7 @@ describe('möjlig orsak', () => {
     const far = { EventId: 'e2', ReasonCode: 'ODJ01', StartDateTime: '2026-12-28T06:40:00Z', SelectedSection: [{ FromLocation: { Signature: 'Cst' } }] }
     const s = status(rows, now('2026-12-28', '08:03'), null, [ev, far])
     expect(s.delayMinutes).toBeGreaterThanOrEqual(10)
-    expect(s.possibleReasons).toEqual([{ code: 'ISA05', text: 'Signalställverk, RBC eller linjeblockering', place: 'Hm', at: '2026-12-28T06:40:00.000Z' }])
+    expect(s.possibleReasons).toEqual([{ code: 'ISA05', text: 'Signalställverk, RBC eller linjeblockering', eventId: expect.any(String), place: 'Hm', placeName: 'Hässleholm C', at: '2026-12-28T06:40:00.000Z' }])
   })
   it('EndDateTime 1900-01-01 = okänd sluttid, händelsen räknas som pågående', () => {
     const ev = { EventId: 'e3', ReasonCode: 'XYZ', StartDateTime: '2026-12-28T05:00:00Z', EndDateTime: '1900-01-01T00:00:00', SelectedSection: [{ FromLocation: { Signature: 'Hm' } }] }
@@ -265,6 +265,40 @@ describe('turen', () => {
     expect(legEnds(run, { from: 'MC', to: 'LP', depLocal: '2026-12-28T07:08', arrLocal: '2026-12-28T09:56' }, stations))
       .toEqual({ fromSig: 'M', toSig: 'Lp', fromName: 'Malmö C', toName: 'Linköping C' })
     expect(legEnds(null, { from: 'DK.KH', to: 'MC' }, stations)).toMatchObject({ fromName: 'DK.KH', toName: 'MC' })
+  })
+})
+
+describe('raster i turen', () => {
+  const D = '2026-12-28'
+  const seg = (type, s, e, extra = {}) => ({ type, s: toM(s), e: toM(e), day: D, ...extra })
+  const toM = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3))
+  // Upplägget från M1L526 i turregistret
+  const plan = { segments: [
+    seg('orderlasning', '06:26', '06:40'), seg('tag', '07:08', '09:56', { train: '526' }), seg('personalbyte', '09:56', '09:58'), seg('gangtid', '09:58', '10:05'),
+    seg('betald_rast', '10:05', '10:58'), seg('gangtid', '10:58', '11:05'), seg('tag', '11:05', '13:53', { train: '527' }), seg('betald_rast', '14:00', '14:30')
+  ] }
+  it('rasten slutar när jag måste gå, och den efter sista tåget räknas inte', () => {
+    expect(tourBreaks(plan)).toEqual([{ kind: 'rast', day: D, start: 605, leave: 658, prev: { train: '526', day: D }, next: { train: '527', day: D, dep: 665 } }])
+    expect(tourBreaks(null)).toEqual([])
+  })
+  it('obetald tid och betald rast i följd blir en rast, bara disp heter disp', () => {
+    const p = (a) => ({ segments: [seg('tag', '14:22', '15:08', { train: '542' }), ...a, seg('tag', '16:53', '17:46', { train: '533' })] })
+    expect(tourBreaks(p([seg('obetalt', '15:14', '16:42'), seg('betald_rast', '16:42', '16:47')]))).toMatchObject([{ kind: 'rast', start: 914, leave: 1007 }])
+    expect(tourBreaks(p([seg('disp', '15:14', '16:47')]))).toMatchObject([{ kind: 'disp' }])
+    expect(tourBreaks(p([seg('disp', '15:14', '15:20')]))).toEqual([])
+  })
+  it('sen ankomst kortar rasten men flyttar inte tiden att gå', () => {
+    const b = { start: '2026-12-28T09:05:00.000Z', leaveAt: '2026-12-28T09:58:00.000Z' }
+    const leg = (arrival, delayMinutes = 0) => ({ toSig: 'Lp', status: { delayMinutes, stops: [], passedStops: [{ signature: 'Lp', arrival }] } })
+    const planned = '2026-12-28T08:56:00.000Z'
+    expect(breakTimes(b, leg({ planned, actual: '2026-12-28T09:08:00.000Z' }))).toEqual({ lateMinutes: 12, showFrom: '2026-12-28T09:08:00.000Z' })
+    expect(breakTimes(b, leg({ planned, actual: '2026-12-28T08:54:00.000Z' }))).toEqual({ lateMinutes: 0, showFrom: '2026-12-28T08:54:00.000Z' })
+    expect(breakTimes(b, leg({ planned, actual: null }, 4))).toEqual({ lateMinutes: 4, showFrom: '2026-12-28T09:09:00.000Z' })
+    expect(breakTimes(b, undefined)).toEqual({ lateMinutes: 0, showFrom: b.start })
+  })
+  it('framme där min del slutar: nästa tåg blir aktuellt även om tåget kör vidare', () => {
+    expect(tourState([{ done: true, status: { state: 'running' } }, { status: { state: 'not_departed' } }])).toEqual({ state: 'active', current: 1 })
+    expect(tourState([{ done: true, status: { state: 'running' } }])).toEqual({ state: 'done', current: 0 })
   })
 })
 
@@ -445,5 +479,139 @@ describe('funktionen min-tur', () => {
     const b = await call({ action: 'pair_start' }, web())
     if (a.body.code !== b.body.code) expect((await call({ action: 'pair_claim', code: a.body.code })).status).toBe(400)
     expect((await call({ action: 'pair_claim', code: b.body.code })).status).toBe(200)
+  })
+})
+
+// Lund och Södertälje: bara den ena raden är annonserad, den andra ligger bland driftplatserna
+describe('endast på- eller avstigande', () => {
+  const silent = { Advertised: false }
+  const d = '2026-12-28'
+  const left = { TimeAtLocation: at(d, '07:08') }
+
+  it('Lund norrut är nästa uppehåll, endast påstigande, med ankomsttid', () => {
+    const s = status(run526(d, { 'Avgang|M': left, 'Ankomst|Lu': silent }), now(d, '07:12'))
+    expect(s.next).toMatchObject({ name: 'Lund C', kind: 'arrival', exchange: 'boarding' })
+    expect(s.next.arrival.planned).toBe(new Date(at(d, '07:20')).toISOString())
+    expect(s.stops.find((x) => x.name === 'Hässleholm C').exchange).toBeUndefined()
+  })
+
+  it('från Danmark är båda annonserade i Lund: ingen text', () => {
+    expect(status(run526(d, { 'Avgang|M': left }), now(d, '07:12')).next.exchange).toBeUndefined()
+  })
+
+  it('står i Lund när den tysta ankomsten är rapporterad', () => {
+    const s = status(run526(d, { 'Avgang|M': left, 'Ankomst|Lu': { ...silent, TimeAtLocation: at(d, '07:20') } }), now(d, '07:21'))
+    expect(s.state).toBe('at_station')
+    expect(s.here).toMatchObject({ name: 'Lund C', exchange: 'boarding' })
+    expect(s.next.name).toBe('Hässleholm C')
+  })
+
+  it('utan ankomstrad alls (så ser det ut före avgång) visas Lund ändå, med ungefärlig ankomst', () => {
+    const rows = run526(d, { 'Avgang|M': left }).filter((r) => !(r.LocationSignature === 'Lu' && r.ActivityType === 'Ankomst'))
+    expect(status(rows, now(d, '07:12')).next).toMatchObject({ name: 'Lund C', arrival: { planned: new Date(at(d, '07:21')).toISOString() }, exchange: 'boarding' })
+  })
+
+  it('endast avstigande när bara ankomsten är annonserad, men aldrig på första eller sista stationen', () => {
+    const s = status(run526(d, { 'Avgang|Lp': silent }), now(d, '06:50'))
+    expect(s.stops.map((x) => x.exchange ?? null)).toEqual([null, null, null, null, 'alighting', null])
+    expect(s.stops.find((x) => x.name === 'Linköping C').departure).not.toBeNull()
+  })
+
+  it('en driftplats som bara passeras blir inget uppehåll', () => {
+    const rows = [...run526(d, { 'Avgang|M': left }), { ...run526(d)[0], LocationSignature: 'Mlb', Advertised: false, AdvertisedTimeAtLocation: at(d, '07:44') }]
+    expect(status(rows, now(d, '07:12')).stops.some((x) => x.signature === 'Mlb')).toBe(false)
+  })
+})
+
+describe('störningar på vägen', () => {
+  const d = '2026-12-28'
+  const signal = (extra = {}, impact = {}) => ({
+    OperativeEventId: 'O1', EventState: 1, EventType: { Description: 'Signal', EventTypeCode: '30' }, StartDateTime: at(d, '06:30'),
+    EventSection: [{ FromLocation: { Signature: 'Av' } }],
+    TrafficImpact: [{ EndDateTime: at(d, '10:00'), PublicMessage: { Header: 'Signalfel i Alvesta', Description: 'Tågen går i låg fart.' }, ...impact }], ...extra
+  })
+  const run = (extra) => pickRun(groupRuns(run526(d, extra)), {}, now(d, '07:12'))
+  const ahead = (e, { hm = '07:12', delay = 0, extra = { 'Avgang|M': { TimeAtLocation: at(d, '07:08') } }, ...ctx } = {}) => disruptionsAhead(run(extra), delay, { stations, operative: [e], events: [], now: now(d, hm), ...ctx })
+
+  it('signalfel i Alvesta varnar redan i Malmö, med tid då tåget är där', () => {
+    expect(ahead(signal(), { delay: 5 })).toEqual([{ id: 'O1', major: true, title: 'Signalfel i Alvesta', text: 'Tågen går i låg fart.', place: 'Alvesta', eta: new Date(at(d, '08:45')).toISOString(), until: new Date(at(d, '10:00')).toISOString() }])
+  })
+  it('syns i hela svaret och ger en notis med egen nyckel', async () => {
+    const { pushAlerts } = await import('../supabase/functions/min-tur/push.js')
+    const r = run({ 'Avgang|M': { TimeAtLocation: at(d, '07:08') } })
+    const s = trainStatus(r, null, { stations, codes, operative: [signal()], now: now(d, '07:10') })
+    const a = pushAlerts(r, s, { now: now(d, '07:10') }).alerts.filter((x) => x.kind === 'disruption')
+    expect(a).toHaveLength(1)
+    expect(a[0]).toMatchObject({ key: 'event|526|2026-12-28|O1', title: 'Signalfel i Alvesta', body: 'Tåg 526 når Alvesta 08:40 · väntas klart 10:00' })
+  })
+  it('inte när den är över, avslutad, banarbete, bakom tåget eller efter min del', () => {
+    expect(ahead(signal({}, { EndDateTime: at(d, '08:00') }))).toEqual([])
+    expect(ahead(signal({ EventState: 0 }))).toEqual([])
+    expect(ahead(signal({ EventType: { EventTypeCode: '16' } }))).toEqual([])
+    expect(ahead(signal({ StartDateTime: at(d, '09:00') }))).toEqual([])
+    expect(ahead(signal(), { toSig: 'Hm' })).toEqual([])
+    expect(ahead(signal({ EventSection: [{ FromLocation: { Signature: 'M' } }] }), { extra: { 'Avgang|M': { TimeAtLocation: at(d, '07:08') }, 'Ankomst|Lu': { TimeAtLocation: at(d, '07:20') } }, hm: '07:21' })).toEqual([])
+  })
+  it('utan meddelande till resenärer visas den, men räknas inte som större', () => {
+    expect(ahead(signal({}, { PublicMessage: undefined }))[0]).toMatchObject({ major: false, title: 'Signal' })
+    expect(ahead(signal({ EventType: { EventTypeCode: '62' } }, { PublicMessage: undefined }))).toEqual([])
+  })
+  it('en sträcka gäller bara om tåget kör på den', () => {
+    expect(ahead(signal({ EventSection: [{ FromLocation: { Signature: 'Av' }, ToLocation: { Signature: 'Kac' } }] }))).toEqual([])
+    expect(ahead(signal({ EventSection: [{ FromLocation: { Signature: 'Hm' }, ToLocation: { Signature: 'Av' } }] }))[0]).toMatchObject({ place: 'Hässleholm C–Alvesta', eta: new Date(at(d, '07:50')).toISOString() })
+  })
+
+  const y = '2026-12-27'
+  const pass = (train, sig, hm, adv = false) => ({ AdvertisedTrainIdent: train, Advertised: adv, ScheduledDepartureDateTime: `${y}T00:00:00.000+01:00`, LocationSignature: sig, AdvertisedTimeAtLocation: at(y, hm) })
+  it('driftplatser mellan uppehållen hittas från gårdagens tåg', () => {
+    const r = run()
+    const { route, missing } = routeFrom(routeStops(r), [pass('526', 'Lu', '07:22', true), pass('526', 'Mlb', '07:44'), pass('526', 'Hm', '07:50', true)])
+    expect(route.map((p) => p.sig)).toEqual(['M', 'Lu', 'Mlb', 'Hm', 'Av', 'Lp', 'Cst'])
+    expect(route[2].min - route[1].min).toBe(24)   // 07:20 → 07:44
+    expect(missing).toEqual([['M', 'Lu'], ['Hm', 'Av'], ['Av', 'Lp'], ['Lp', 'Cst']])
+    const e = signal({ EventSection: [{ FromLocation: { Signature: 'Mlb' } }] })
+    expect(ahead(e)).toEqual([])
+    expect(ahead(e, { route })[0].eta).toBe(new Date(at(d, '07:44')).toISOString())
+  })
+  it('gick tåget inte i går används det snabbaste tåget mellan samma uppehåll', () => {
+    const rows = [pass('1', 'Hm', '08:00', true), pass('1', 'Av', '09:00', true), pass('2', 'Hm', '10:00', true), pass('2', 'Av', '10:40', true), pass('3', 'Av', '07:00', true), pass('3', 'Hm', '07:30', true)]
+    expect(sisterTrains([['Hm', 'Av']], rows)).toEqual(['2'])
+  })
+})
+
+describe('vilket tåg en händelse beror på (1409)', () => {
+  const run = { train: '1073', rows: [{ OperationalTrainNumber: '11073' }] }
+  const s = { possibleReasons: [{ eventId: 'a' }, { eventId: 'b' }, { eventId: 'c' }] }
+  it('OTN pekar ut det egna tåget först, annars ett annat tåg', () => {
+    expect(nameCauses(s, run, { b: { otn: '11073', train: '1073' }, c: { otn: '41902', train: null } }).possibleReasons)
+      .toEqual([{ eventId: 'b', own: true }, { eventId: 'a' }, { eventId: 'c', train: '41902' }])
+  })
+  it('svarar inte 1409 är listan oförändrad', () => {
+    expect(nameCauses(s, run, { a: null }).possibleReasons).toEqual(s.possibleReasons)
+  })
+})
+
+// Påhittade stationer och sidor. Den riktiga listan ligger bara i databasen.
+describe('avstigningssida', () => {
+  const sides = { X: [['1 3a', { A: 'H', B: 'V' }], ['2', { A: 'V', B: 'H' }], ['9', { A: 'B', B: 'B' }]], End: [['1', { '*': 'H' }]], Hm: [['3', { Lu: 'V', Av: 'H' }]] }
+  it('beror på spår och varifrån tåget kommer', () => {
+    expect(platformSide(sides, 'X', '1', ['A', 'X', 'B'])).toBe('H')
+    expect(platformSide(sides, 'X', '1', ['B', 'X', 'A'])).toBe('V')
+    expect(platformSide(sides, 'X', '3A', ['Q', 'A', 'P', 'X'])).toBe('H')
+    expect(platformSide(sides, 'X', '9', ['A', 'X', 'B'])).toBe('B')
+    expect(platformSide(sides, 'End', '1', ['Q', 'End'])).toBe('H')
+  })
+  it('ingen sida när det är osäkert', () => {
+    expect(platformSide(sides, 'X', '4', ['A', 'X', 'B'])).toBeNull()
+    expect(platformSide(sides, 'X', null, ['A', 'X', 'B'])).toBeNull()
+    expect(platformSide(sides, 'X', '1', ['Q', 'X', 'B'])).toBeNull()
+    expect(platformSide(sides, 'X', '1', ['A', 'B', 'X'])).toBeNull()
+    expect(platformSide(sides, 'Y', '1', ['A', 'Y'])).toBeNull()
+    expect(platformSide(undefined, 'X', '1', ['A', 'X'])).toBeNull()
+  })
+  it('följer med på uppehållet och byter med spåret', () => {
+    const go = (track) => trainStatus(pickRun(groupRuns(run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Hm': { TrackAtLocation: track } }))), null, { stations, codes, sides, now: now('2026-12-28', '07:12') })
+    expect(go('3').stops.find((x) => x.signature === 'Hm').side).toBe('V')
+    expect(go('5').stops.find((x) => x.signature === 'Hm').side).toBeUndefined()
   })
 })

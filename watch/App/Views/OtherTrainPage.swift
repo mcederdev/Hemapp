@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Annat tåg: följ valfritt tågnummer. Senaste valen ligger kvar. Inställningar längst ner.
+// Annat tåg: följ valfritt tågnummer. Senaste valen ligger kvar. Sedan turens tåg och inställningar längst ner.
 struct OtherTrainPage: View {
     @Environment(AppModel.self) private var model
     @State private var showPad = false
@@ -21,6 +21,7 @@ struct OtherTrainPage: View {
                     Button { model.followTrain(nr) } label: { Label(nr, systemImage: "clock.arrow.circlepath") }
                 }
             }
+            TourListSection()
             SettingsSection()
         }
         .navigationTitle("Annat tåg")

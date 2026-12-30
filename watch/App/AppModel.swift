@@ -19,7 +19,8 @@ final class AppModel {
 
     var follow: String? { didSet { UserDefaults.standard.set(follow, forKey: Store.Key.follow); other = nil; otherError = nil } }
     var recents: [String] { didSet { UserDefaults.standard.set(recents, forKey: Store.Key.recents) } }
-    var demo: DemoScenario? { didSet { UserDefaults.standard.set(demo?.rawValue, forKey: Store.Key.demo); reset() } }
+    var demo: DemoScenario? { didSet { UserDefaults.standard.set(demo?.rawValue, forKey: Store.Key.demo); demoStart = .now; reset() } }
+    private var demoStart = Date.now   // rast- och stationsdemot spelas upp från när det valdes
     /// Påminnelse 5 minuter före varje uppehåll (lokal notis, fungerar även när appen inte är framme)
     var stopAlerts: Bool {
         didSet {
@@ -59,7 +60,7 @@ final class AppModel {
     }
 
     var source: TrainSource? {
-        if let demo { return DemoSource(scenario: demo) }
+        if let demo { return DemoSource(scenario: demo, start: demoStart) }
         if let token, let url = APIClient.configuredURL { return APIClient(baseURL: url, token: token) }
         return nil
     }
@@ -112,13 +113,16 @@ final class AppModel {
     func updateAlerts(askPermission: Bool = false) async {
         if askPermission { await StopAlerts.requestPermission() }
         let w = watchedStatus
-        await StopAlerts.schedule(w?.status, until: w?.endSig, enabled: stopAlerts && canFetch && !serverPush)
+        // Servern skickar uppehållen som push, men "dags att gå" efter rasten lägger klockan alltid själv
+        let on = stopAlerts && canFetch
+        let stops = on && !serverPush ? AlertPlan.plan(w?.status, until: w?.endSig) : []
+        await StopAlerts.schedule(stops, breaks: on ? AlertPlan.breaks(tour) : [], train: w?.status.train)
     }
 
     /// Pågående tåg väljs automatiskt, men bara när det byts, så att kronan inte hoppar tillbaka medan man läser
     private func selectCurrent() {
         guard let tour, let i = tour.current, tour.trains.indices.contains(i) else { return }
-        let id = tour.trains[i].id
+        let id = BreakLogic.current(tour.breaks).flatMap { BreakLogic.host($0, in: tour) } ?? tour.trains[i].id
         if id != autoSelected {
             autoSelected = id
             selection = id

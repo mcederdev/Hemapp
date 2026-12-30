@@ -37,7 +37,37 @@ struct Stop: Codable, Hashable, Sendable {
     var trackChanged: Bool?
     var canceled: Bool?
     var kind: String?
+    var exchange: String? = nil   // boarding = endast påstigande, alighting = endast avstigande
 
+    var side: String? = nil       // plattformens sida i färdriktningen: H, V eller B (båda)
+
+    var sideText: String? {
+        switch side {
+        case "H": return "Hö"
+        case "V": return "Vä"
+        case "B": return "Hö+Vä"
+        default: return nil
+        }
+    }
+    /// För uppläsning
+    var sideLabel: String {
+        switch side {
+        case "H": return ", höger sida"
+        case "V": return ", vänster sida"
+        case "B": return ", båda sidorna"
+        default: return ""
+        }
+    }
+
+    var exchangeText: String? {
+        switch exchange {
+        case "boarding": return "Endast påstigande"
+        case "alighting": return "Endast avstigande"
+        default: return nil
+        }
+    }
+    /// Tiden som visas: vid bara påstigning är det avgången som är annonserad, ankomsten är ungefärlig
+    var shownTime: StopTime? { exchange == "boarding" ? departure ?? arrival : arrival ?? departure }
     var isTrackChanged: Bool { trackChanged ?? false }
     var isCanceled: Bool { canceled ?? false }
 }
@@ -56,6 +86,26 @@ struct PossibleReason: Codable, Hashable, Sendable {
     var text: String
     var place: String?
     var at: Date?
+    var placeName: String? = nil
+    var own: Bool? = nil       // händelsen är kopplad till just det här tåget
+    var train: String? = nil   // händelsen är kopplad till ett annat tåg
+
+    var heading: String {
+        if own == true { return "Orsakat av det här tåget" }
+        if let train { return "Tåg \(train)" }
+        return "Möjlig orsak"
+    }
+}
+
+/// En pågående störning på den del av sträckan som är kvar
+struct Disruption: Codable, Hashable, Sendable {
+    var id: String
+    var major: Bool?           // Trafikverket har gått ut med ett meddelande
+    var title: String
+    var text: String?
+    var place: String
+    var eta: Date?             // när tåget når platsen
+    var until: Date?           // när den väntas vara över
 }
 
 struct TrainStatus: Codable, Hashable, Sendable {
@@ -80,12 +130,13 @@ struct TrainStatus: Codable, Hashable, Sendable {
     var reasons: [String]?
     var possibleReasons: [PossibleReason]?
     var fetchedAt: Date?
+    var disruptions: [Disruption]? = nil   // äldre server: saknas
     var passedStops: [Stop]? = nil   // uppehåll tåget redan har lämnat (äldre server: saknas)
 
     enum CodingKeys: String, CodingKey {
         case train, date, owner, origin, destination, startsAt, endsAt, state
         case place = "where"
-        case lastReport, speed, positionAt, here, next, stops, delayMinutes, partlyCanceled, beyondData, reasons, possibleReasons, fetchedAt, passedStops
+        case lastReport, speed, positionAt, here, next, stops, delayMinutes, partlyCanceled, beyondData, reasons, possibleReasons, fetchedAt, passedStops, disruptions
     }
 }
 
@@ -95,14 +146,30 @@ struct Leg: Codable, Hashable, Identifiable, Sendable {
     var date: String
     var fromName: String?
     var toName: String?
+    var fromSig: String?      // där min del av tåget börjar
     var toSig: String?        // där min del av tåget slutar (Trafikverkets signatur)
     var dep: Date?
     var arr: Date?
     var tour: String?
     var status: TrainStatus?
     var error: String?
+    var done: Bool? = nil     // jag är framme där min del slutar, även om tåget kör vidare
 
     var id: String { "\(train)|\(date)" }
+}
+
+/// En rast i turen, med tåget som kommer efter
+struct Break: Codable, Hashable, Identifiable, Sendable {
+    var kind: String          // rast eller disp
+    var start: Date
+    var leaveAt: Date         // rastens slut: då måste jag gå till tåget
+    var showFrom: Date?       // från då visas rastvyn (min ankomst)
+    var lateMinutes: Int?     // så mycket kortare blev rasten för att jag kom sent
+    var next: String          // Leg.id för nästa tåg
+    var nextTrain: String
+    var nextDep: Date?
+
+    var id: String { "\(next)|\(start.timeIntervalSince1970)" }
 }
 
 enum TourState: String, Codable, Sendable {
@@ -121,6 +188,7 @@ struct Tour: Codable, Hashable, Sendable {
     var fetchedAt: Date?
     /// Servern har levererat push till klockan, så klockans egna påminnelser behövs inte
     var push: Bool? = nil
+    var breaks: [Break]? = nil   // äldre server: saknas
 }
 
 struct ServerError: Codable, Error, Sendable {
