@@ -2,7 +2,7 @@
 import { test, expect } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { eventsFromIcs, guessPrefix, pickShifts } from '../src/lib/shifts.js'
-import { shiftTours, trainSuggestions, autoLayovers } from '../src/lib/trainOvertime.js'
+import { shiftTours, trainSuggestions, autoLayovers, suggestionNote } from '../src/lib/trainOvertime.js'
 import { monthlyTotals, tourKey } from '../src/lib/overtime.js'
 import { tourTrains } from '../src/lib/turregister.js'
 
@@ -41,6 +41,8 @@ test.skipIf(!existsSync(regFile))('försenat sista tåg ger övertid efter tursl
   expect(sug[0].minutes).toBe(12)
   expect(sug[0].kind).toBe('turslut')
   expect(sug[0].reason).toBe('Signalfel')
+  expect(suggestionNote(sug[0])).toBe(`Tåg ${last.train} försenat 12 min, signalfel`) // motiveringen i IVU, utan "efter turslut"
+  expect(suggestionNote(sug[0], 'Växelfel i Lund.')).toBe(`Tåg ${last.train} försenat 12 min, växelfel i Lund`)
   const ot = sug.map((x) => ({ starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), free_day: false }))
   const t = monthlyTotals(shifts, ot, { salary: 35000 }, 0, autoLayovers(tours, tourKey))['2026-12']
   expect(t.otDay + t.otOther).toBe(12)
