@@ -50,6 +50,8 @@ final class AppModel {
         follow = d.string(forKey: Store.Key.follow)
         recents = d.stringArray(forKey: Store.Key.recents) ?? []
         face = d.string(forKey: Store.Key.face).flatMap(WatchFace.init(rawValue:)) ?? .standard
+        // För skärmbilder i simulatorn: starta på en annan sida med -startPage layout
+        if d.string(forKey: "startPage") == "layout" { page = .layout }
         demo = d.string(forKey: Store.Key.demo).flatMap(DemoScenario.init(rawValue:))
         stopAlerts = d.object(forKey: Store.Key.stopAlerts) as? Bool ?? true
         if demo == nil {
