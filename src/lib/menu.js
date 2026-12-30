@@ -38,7 +38,7 @@ export const SUBS = {
   finance: [['bills', 'Räkningar'], ['subs', 'Abonnemang', 'och uppsägningar i Snart'], ['overtime', 'Övertid', 'och övertid på jobbpass i kalendern']],
   vab: [['vab', 'VAB'], ['sick', 'Sjuk själv']],
   car: [['costs', 'Kostnader'], ['todo', 'Att göra', 'och bilens sysslor på Idag']],
-  stats: [['chores', 'Sysslor'], ['sick', 'Sjuk & VAB'], ['food', 'Mat'], ['pickups', 'Hämta']],
+  stats: [['chores', 'Sysslor'], ['sick', 'Sjuk & VAB'], ['food', 'Mat'], ['pickups', 'Hämta'], ['work', 'Arbetstid']],
   reminders: [['reminders', 'Årliga saker'], ['birthdays', 'Födelsedagar', 'och födelsedagar i Snart']]
 }
 

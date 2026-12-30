@@ -5,13 +5,17 @@ import { MemberTag } from './MemberPicker'
 import VabStats from './VabStats'
 import { counts } from '../lib/testmode'
 import { pickSub, shows } from '../lib/menu'
+import WorkStats, { useMyShifts } from './WorkStats'
 
-// Statistiksidan: sysslor, sjukdagar och VAB, mat och handling
-export default function Stats({ householdId, members, people, household }) {
+// Statistiksidan: sysslor, sjukdagar och VAB, mat och handling, och egen arbetstid för den som har jobbpass
+export default function Stats({ householdId, members, people, household, me }) {
   const from = household?.stats_from
   const [rawView, setView] = useState('chores')
   const view = pickSub('stats', rawView, [])
   const vab = useTable('vab_days', householdId, 'day')
+  const shifts = useMyShifts(householdId, me, household)
+  const duties = useTable('work_duties', householdId, 'day')
+  const hasWork = !!me && (shifts.length > 0 || duties.rows.some((r) => r.member_id === me.id))
   return (
     <section>
       <h2 className="page-title">Statistik</h2>
@@ -20,10 +24,12 @@ export default function Stats({ householdId, members, people, household }) {
         {shows('stats.sick') && <button className={view === 'sick' ? 'active' : ''} onClick={() => setView('sick')}>Sjuk & VAB</button>}
         {shows('stats.food') && <button className={view === 'food' ? 'active' : ''} onClick={() => setView('food')}>Mat</button>}
         {shows('stats.pickups') && <button className={view === 'pickups' ? 'active' : ''} onClick={() => setView('pickups')}>Hämta</button>}
+        {hasWork && shows('stats.work') && <button className={view === 'work' ? 'active' : ''} onClick={() => setView('work')}>Arbetstid</button>}
       </div>
       {view === 'chores' && <ChoreStats householdId={householdId} members={members} since={from} />}
       {view === 'sick' && <VabStats rows={vab.rows.filter((r) => !r.is_test)} members={people || members} />}
       {view === 'food' && <FoodStats householdId={householdId} since={from} />}
+      {view === 'work' && hasWork && <WorkStats householdId={householdId} me={me} household={household} shifts={shifts} />}
       {view === 'pickups' && <PickupStats householdId={householdId} people={people || members} since={from} />}
     </section>
   )

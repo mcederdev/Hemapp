@@ -148,7 +148,7 @@ export const KVARTSTID = 0
 // Turlistan ändras varje månad: tider sparas per månad och tur, t.ex. "2026-11 M1L494"
 export const tourKey = (start, title) => `${ymd(start).slice(0, 7)} ${title}`
 const atTime = (dayStr, hhmm) => new Date(`${dayStr}T${hhmm}`)
-// Delar upp en överliggning: arbete, kvartstid (¼) och obetald vila.
+// Delar upp en överliggning: arbete, kvartstid (¼) och obetald vila. Varje bit är [från, till, OB-vikt, sort].
 // tour = { end1: 'HH:MM' när turen slutar dag 1, start2: 'HH:MM' när den börjar dag 2 }. Utan tider antas vila 22–06.
 export function layoverParts(start, end, tour) {
   const d1 = ymd(start), d2 = ymd(end)
@@ -157,11 +157,11 @@ export function layoverParts(start, end, tour) {
   if (end1 <= start) end1.setDate(end1.getDate() + 1)
   const n22 = atTime(d1, '22:00'), n06 = atTime(d2, '06:00')
   return [
-    [start, end1, 1],
-    [end1, n22, KVARTSTID], // turslut före 22 → kvartstid till 22
-    [n22 > end1 ? n22 : end1, n06 < start2 ? n06 : start2, 0], // obetald vila
-    [n06, start2, KVARTSTID], // 06 → turstart dag 2 är kvartstid
-    [start2, end, 1],
+    [start, end1, 1, 'arbete'],
+    [end1, n22, KVARTSTID, 'kvartstid'], // turslut före 22 → kvartstid till 22
+    [n22 > end1 ? n22 : end1, n06 < start2 ? n06 : start2, 0, 'obetalt'], // obetald vila
+    [n06, start2, KVARTSTID, 'kvartstid'], // 06 → turstart dag 2 är kvartstid
+    [start2, end, 1, 'arbete'],
   ].filter(([a, b]) => b > a)
 }
 export function shiftOb(start, end, skip = [], tour = undefined) {

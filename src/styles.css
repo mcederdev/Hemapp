@@ -1027,3 +1027,16 @@ button.todo-card.todo-row { padding: 12px 14px; box-sizing: border-box; }
 /* Apple Watch-koden: stora siffror som går att läsa av på en armlängds avstånd */
 .watch-code { text-align: center; display: grid; gap: 6px; justify-items: center; }
 .watch-digits { margin: 0; font-size: 2.6rem; font-weight: 800; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+
+/* Statistik → Arbetstid */
+.work-months { display: grid; gap: 12px; }
+.work-month { display: grid; gap: 4px; }
+.work-track { position: relative; display: flex; height: 10px; border-radius: 5px; background: var(--bg); overflow: visible; }
+.work-track i:first-child { border-radius: 5px 0 0 5px; }
+.work-track b, .work-legend b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text, currentColor); opacity: .55; }
+.work-ord { background: var(--accent); }
+.work-kv { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.work-ot { background: var(--warn, #e0a030); }
+.work-legend { gap: 12px; flex-wrap: wrap; }
+.work-legend i, .work-legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
+.work-legend b { position: relative; top: 0; width: 2px; }
