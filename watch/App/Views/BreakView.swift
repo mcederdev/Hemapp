@@ -65,6 +65,8 @@ struct BigTimer: View {
     var target: Date
     var up = false       // räknar uppåt från target, med plus framför
     var size: CGFloat = 44
+    var weight: Font.Weight = .bold
+    var design: Font.Design = .rounded
 
     var body: some View {
         Group {
@@ -77,7 +79,7 @@ struct BigTimer: View {
                 Text(timerInterval: target.addingTimeInterval(-24 * 3600)...target, countsDown: true)
             }
         }
-        .font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
+        .font(.system(size: size, weight: weight, design: design)).monospacedDigit()
         .lineLimit(1).minimumScaleFactor(0.5)
     }
 }

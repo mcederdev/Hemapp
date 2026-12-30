@@ -122,7 +122,11 @@ struct FollowedTrainView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 if let m = StationLogic.moment(s, now: context.date) {
-                                    StationView(moment: m, status: s, showTitle: false)
+                                    FaceSceneView(face: model.face, scene: .station(m, s), now: context.date, showTitle: false)
+                                        .frame(minHeight: model.face == .standard ? nil : 170)
+                                } else if model.face != .standard, let t = FaceLogic.target(s) {
+                                    FaceSceneView(face: model.face, scene: .trip(s, t), now: context.date, showTitle: false)
+                                        .frame(height: 170)
                                 } else {
                                     VStack(alignment: .leading, spacing: 4) {
                                         StatusBody(status: s, showTitle: false)

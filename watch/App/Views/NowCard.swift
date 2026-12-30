@@ -3,6 +3,7 @@ import SwiftUI
 // Nu: tågnummer och slutstation, var tåget är, försening, nästa uppehåll med tid och stort spårnummer.
 // Ska gå att läsa på en sekund: få rader, stor text, spårändring i orange med "Nytt spår".
 struct NowCard: View {
+    @Environment(AppModel.self) private var model
     var leg: Leg
     var index = 0
     var count = 1
@@ -16,10 +17,15 @@ struct NowCard: View {
         // Byter mellan rast, station och vanligt kort av sig själv, också mellan hämtningarna
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = context.date
+            let face = model.face
             if let rest = BreakLogic.current(breaks, now: now) {
-                frame { BreakView(rest: rest, leg: breakLeg, now: now) }
+                frame { FaceSceneView(face: face, scene: .rest(rest, breakLeg), now: now) }
             } else if leg.done != true, let s = leg.status, let m = StationLogic.moment(s, from: leg.fromSig, until: leg.toSig, now: now) {
-                frame { StationView(moment: m, status: s) }
+                frame { FaceSceneView(face: face, scene: .station(m, s), now: now) }
+            } else if face != .standard, leg.done != true, !(tourDone && index == count - 1),
+                      let s = leg.status, let t = FaceLogic.target(s) {
+                // Instrument och Avskalad under resan. Utan nästa uppehåll (framme, inställt) visas det ordinarie kortet.
+                frame { FaceSceneView(face: face, scene: .trip(s, t), now: now) }
             } else {
                 frame { card }
             }

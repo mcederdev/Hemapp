@@ -11,7 +11,7 @@ struct StationView: View {
         VStack(alignment: .leading, spacing: 2) {
             if showTitle { TrainPill(status: status) }
             if moment.phase == .final {
-                finalCard
+                FinalCountdown(moment: moment)
             } else {
                 // Får inte allt plats är det raden om nästa station som ryker, inte nedräkningen.
                 ViewThatFits(in: .vertical) {
@@ -26,20 +26,6 @@ struct StationView: View {
         .onChange(of: moment.phase) { _, phase in
             if phase == .final { WKInterfaceDevice.current().play(.notification) }
         }
-    }
-
-    /// Sista 30 sekunderna. Vit och inte grön, så att den aldrig liknar ett körbesked.
-    private var finalCard: some View {
-        VStack(spacing: 0) {
-            Text("Avgång om").font(.footnote.weight(.semibold))
-            BigTimer(target: moment.target, size: 56)
-            Text([Display.time(moment.target), moment.stop.track.map { "spår \($0)" }].compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote.weight(.semibold))
-        }
-        .multilineTextAlignment(.center)
-        .foregroundStyle(.black)
-        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
-        .background(.white, in: RoundedRectangle(cornerRadius: 18))
     }
 
     private func normal(showNext: Bool, slim: Bool = false) -> some View {
@@ -132,5 +118,24 @@ struct StationView: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Sista 30 sekunderna före avgång. Vit och inte grön, så att den aldrig liknar ett körbesked.
+/// Samma i alla urtavlor.
+struct FinalCountdown: View {
+    var moment: StationMoment
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("Avgång om").font(.footnote.weight(.semibold))
+            BigTimer(target: moment.target, size: 56)
+            Text([Display.time(moment.target), moment.stop.track.map { "spår \($0)" }].compactMap { $0 }.joined(separator: " · "))
+                .font(.footnote.weight(.semibold))
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.black)
+        .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
+        .background(.white, in: RoundedRectangle(cornerRadius: 18))
     }
 }

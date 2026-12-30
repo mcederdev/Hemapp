@@ -313,3 +313,50 @@ final class APIClientTests: XCTestCase {
         XCTAssertTrue(t.trains.isEmpty)
     }
 }
+
+// Urtavlorna Instrument och Avskalad: vad den stora siffran och mätaren visar
+final class FaceTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 1_798_000_000)
+
+    func testMinutesRoundUpAndNeverNegative() {
+        XCTAssertEqual(FaceLogic.minutesLeft(to: now.addingTimeInterval(12 * 60 + 10), now: now), 13)
+        XCTAssertEqual(FaceLogic.minutesLeft(to: now.addingTimeInterval(12 * 60), now: now), 12)
+        XCTAssertEqual(FaceLogic.minutesLeft(to: now.addingTimeInterval(-30), now: now), 0)
+    }
+
+    func testBigNumberAndTicks() {
+        XCTAssertEqual(FaceLogic.bigNumber(12), "12")
+        XCTAssertEqual(FaceLogic.bigNumber(99), "99")
+        XCTAssertEqual(FaceLogic.bigNumber(125), "2:05")
+        XCTAssertEqual(FaceLogic.litTicks(12), 12)
+        XCTAssertEqual(FaceLogic.litTicks(140), 60)
+        XCTAssertEqual(FaceLogic.litTicks(-3), 0)
+    }
+
+    func testTargetWhileRunningIsNextArrivalWithEstimate() throws {
+        let s = Demo.status(train: "526", scenario: .running, now: now)   // Hässleholm om 3 min, beräknat +4
+        let t = try XCTUnwrap(FaceLogic.target(s))
+        XCTAssertEqual(t.stop.name, "Hässleholm C")
+        XCTAssertFalse(t.isDeparture)
+        XCTAssertEqual(FaceLogic.minutesLeft(to: t.time, now: now), 7)
+    }
+
+    func testTargetBeforeDepartureIsDeparture() throws {
+        let s = Demo.status(train: "526", scenario: .notDeparted, now: now)
+        let t = try XCTUnwrap(FaceLogic.target(s))
+        XCTAssertTrue(t.isDeparture)
+        XCTAssertEqual(FaceLogic.minutesLeft(to: t.time, now: now), 12)
+    }
+
+    func testNoTargetWhenCanceled() {
+        XCTAssertNil(FaceLogic.target(Demo.status(train: "526", scenario: .canceled, now: now)))
+    }
+
+    func testSideWordsAndDelay() {
+        XCTAssertEqual(FaceLogic.sideWord("V"), "Vänster")
+        XCTAssertEqual(FaceLogic.sideWord("H"), "Höger")
+        XCTAssertNil(FaceLogic.sideWord(nil))
+        XCTAssertEqual(FaceLogic.delayShort(4), "+4")
+        XCTAssertNil(FaceLogic.delayShort(0))
+    }
+}
