@@ -1,10 +1,9 @@
 // Del 3: vad servern ska pusha till klockan för ett tåg. Ren logik utan nätverk, testas i tests/min-tur-push.test.js.
 //
 // Fyra sorters notiser:
-//  1. "Hässleholm C om 5 min · spår 3" före varje uppehåll, alltid när ankomsten är 5 min bort.
-//     Ankomsten räknas från passagen av en driftplats 4–8 min före uppehållet när tåget har passerat den
-//     (t.ex. Mellby 19:12 före Hässleholm 19:18: passagetid + 6 min), annars från Trafikverkets prognos
-//     eller tidtabell + försening.
+//  1. "Hässleholm C om 6 min · spår 3" före varje uppehåll, 5–6 min före ankomst och hellre 6 än 4.
+//     Ankomsten räknas från den senaste platsen tåget passerade (se arrivalEta). Trafikverkets prognos används
+//     bara när tåget inte har rapporterats på ett tag, den ligger ofta flera minuter fel åt båda håll.
 //  2. Nytt spår vid ett uppehåll som är kvar.
 //  3. Tåget har tappat mer än 5 minuter sedan förra förseningsnotisen (eller sedan servern först såg tåget).
 //  4. En större störning längre fram på sträckan som tåget hinner fram till (status.disruptions, major).
@@ -19,34 +18,44 @@ const plannedOf = (r) => T(r.AdvertisedTimeAtLocation)
 const estimatedOf = (r) => T(r.EstimatedTimeAtLocation)
 const isArrival = (r) => r.ActivityType === 'Ankomst'
 
-export const LEAD_MIN = 5            // påminnelse så här många minuter före ankomst
-const TRIGGER_FROM = 8 * MIN         // passage 4–8 min före ankomst ger säkrare ankomsttid
-const TRIGGER_TO = 4 * MIN
-const TRIGGER_IDEAL = 6 * MIN
-const STALE_PASSAGE = 15 * MIN       // en passage äldre än så skickar ingen notis (då har klockan redan fått veta)
+// Servern kollar en gång i minuten. Notisen går vid den kollen där det är högst 6,5 min kvar, så att den hamnar 5,5–6,5
+// min före beräknad ankomst: tåg kör ofta in upp till en minut på slutet, och den ska aldrig bli senare än 5 min.
+const FIRE_AT = 6.5 * MIN
+const STALE_PASSAGE = 15 * MIN       // äldre rapport än så: tåget står kanske still, då gäller prognosen
+const MAX_GAIN = MIN                 // så mycket snabbare än tidtabellen får gårdagens tåg göra beräkningen
 const DELAY_STEP = 6                 // minuter: förseningsnotis först när tåget tappat mer än 5 min
 
 const EXCHANGE = { boarding: 'endast påstigande', alighting: 'endast avstigande' }
 
 const hm = (ms) => (Number.isFinite(ms) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)) : '')
 
-/** Driftplatsen eller stationen som passeras 4–8 min före ankomsten (helst 6), före ankomstraden i körningen */
-export function triggerFor(allRows, arrRow) {
-  const planned = plannedOf(arrRow)
-  const idx = allRows.indexOf(arrRow)
-  const before = allRows.slice(0, idx < 0 ? allRows.length : idx)
-    .filter((r) => r.LocationSignature !== arrRow.LocationSignature && Number.isFinite(plannedOf(r)))
-    .map((r) => ({ r, gap: planned - plannedOf(r) }))
-    .filter((x) => x.gap >= TRIGGER_TO && x.gap <= TRIGGER_FROM)
-  before.sort((a, b) => Math.abs(a.gap - TRIGGER_IDEAL) - Math.abs(b.gap - TRIGGER_IDEAL) || a.gap - b.gap)
-  return before[0] || null
+/**
+ * När tåget är framme, räknat från den senaste platsen det passerade: tidtabell + förseningen där.
+ * Var samma tåg snabbare därifrån dagen innan (tidtabellen har luft före många stationer) dras skillnaden av, högst 1 min.
+ * Har tåget stått så länge att det borde ha rapporterats på nästa plats växer förseningen.
+ * → { eta, from } där from är 'passage', 'prognos' eller 'tidtabell'
+ */
+export function arrivalEta(all, arr, { now, delay = 0, before = null } = {}) {
+  const planned = plannedOf(arr), estimate = estimatedOf(arr)
+  const passed = all.filter((r) => Number.isFinite(actualOf(r)) && plannedOf(r) < planned)
+    .reduce((a, b) => (a && actualOf(a) > actualOf(b) ? a : b), null)
+  if (passed && (now - actualOf(passed) < STALE_PASSAGE || !Number.isFinite(estimate))) {
+    const following = all.slice(all.indexOf(passed) + 1).find((r) => !Number.isFinite(actualOf(r)) && !r.Canceled)
+    const late = Math.max(actualOf(passed) - plannedOf(passed), following ? now - plannedOf(following) : -Infinity)
+    const same = (x) => before?.find((r) => r.LocationSignature === x.LocationSignature && r.ActivityType === x.ActivityType)
+    const from = same(passed), to = same(arr)
+    const gain = from && to ? (planned - plannedOf(passed)) - (actualOf(to) - actualOf(from)) : 0
+    return { eta: planned + late - (gain > 0 ? Math.min(gain, MAX_GAIN) : 0), from: 'passage' }
+  }
+  if (Number.isFinite(estimate)) return { eta: estimate, from: 'prognos' }
+  return { eta: planned + delay * MIN, from: 'tidtabell' }
 }
 
 /**
  * Notiser för ett tåg just nu.
  * run: körningen från groupRuns/pickRun (alla rader, också driftplatser)
  * status: trainStatus(run, …)
- * opts: { fromSig, toSig (min del av tåget, annars hela), memory: { delay, tracks } från förra gången, now, name(sig) }
+ * opts: { before (samma tågs rader dagen innan), fromSig, toSig (min del av tåget, annars hela), memory: { delay, tracks } från förra gången, now, name(sig) }
  * → { alerts: [{ key, kind, title, body }], memory }
  */
 export function pushAlerts(run, status, opts = {}) {
@@ -73,13 +82,8 @@ export function pushAlerts(run, status, opts = {}) {
       if (!isArrival(arr) || arr.Canceled || Number.isFinite(actualOf(arr))) continue
       const planned = plannedOf(arr)
       if (!Number.isFinite(planned)) continue
-      let eta = Number.isFinite(estimatedOf(arr)) ? estimatedOf(arr) : planned + delay * MIN
-      // Har tåget passerat driftplatsen före uppehållet räknas ankomsten därifrån (säkrare).
-      // Notisen kommer ändå alltid 5 min före: ligger punkten 8 min bort väntar den 3 min.
-      const trig = triggerFor(all, arr)
-      const passedAt = trig ? actualOf(trig.r) : NaN
-      if (Number.isFinite(passedAt) && now - passedAt < STALE_PASSAGE) eta = passedAt + trig.gap
-      const fire = eta - now <= LEAD_MIN * MIN + 30_000
+      const { eta, from } = arrivalEta(all, arr, { now, delay, before: opts.before })
+      const fire = eta - now <= FIRE_AT
       const left = Math.round((eta - now) / MIN)
       if (!fire || left < 1 || left > 15) continue
       const dep = rows.find((r) => r.LocationSignature === arr.LocationSignature && !isArrival(r) && plannedOf(r) >= planned)
@@ -87,6 +91,8 @@ export function pushAlerts(run, status, opts = {}) {
       const exchange = status.stops?.find((s) => s.signature === arr.LocationSignature)?.exchange
       alerts.push({
         key: `stop|${id}|${arr.LocationSignature}|${planned}`, kind: 'stop',
+        // Sparas med notisen, så att det går att se efteråt varför den kom när den kom
+        why: { eta, from, estimate: Number.isFinite(estimatedOf(arr)) ? estimatedOf(arr) : null },
         title: `${name(arr.LocationSignature)} om ${left} min`,
         subtitle: [`Tåg ${run.train}`, track ? `spår ${track}` : null].filter(Boolean).join(' · '),
         // Bara påstigning: ankomsten är ungefärlig, så avgången står i texten

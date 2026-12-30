@@ -1,7 +1,7 @@
 // Push från servern (del 3). PÅHITTADE svar från Trafikverket, byggda efter datamodellen. Inte provat mot riktig data här.
 import { describe, it, expect } from 'vitest'
 import { groupRuns, pickRun, trainStatus } from '../supabase/functions/min-tur/live.js'
-import { pushAlerts, triggerFor } from '../supabase/functions/min-tur/push.js'
+import { pushAlerts, arrivalEta } from '../supabase/functions/min-tur/push.js'
 
 const stations = { M: { name: 'Malmö C' }, Lu: { name: 'Lund C' }, Mlb: { name: 'Mellby' }, Hm: { name: 'Hässleholm C' }, Av: { name: 'Alvesta' } }
 const at = (hm, s = '00') => `2026-12-28T${hm}:${s}.000+01:00`
@@ -21,33 +21,54 @@ const alertsAt = (x, n, opts = {}) => { const r = run(x, n); return pushAlerts(r
 const done = (hm, plus = 0) => ({ TimeAtLocation: at(hm.replace(/\d\d$/, (m) => String(+m + plus).padStart(2, '0'))) })
 
 describe('push före uppehåll', () => {
-  it('Mellby är driftplatsen 6 min före Hässleholm', () => {
-    const r = run(rows(), now('18:00'))
-    const arr = r.rows.find((x) => x.LocationSignature === 'Hm' && x.ActivityType === 'Ankomst')
-    expect(triggerFor(r.rows, arr).r.LocationSignature).toBe('Mlb')
-    expect(triggerFor(r.rows, arr).gap).toBe(6 * 60_000)
-  })
+  const stopAt = (x, hm, opts) => alertsAt(x, now(hm), opts).alerts.find((a) => a.kind === 'stop')
+  const toLund = { 'Avgang|M': done('18:30'), 'Ankomst|Lu': done('18:42'), 'Avgang|Lu': done('18:44') }
 
-  it('passerad Mellby (4 min sent) → väntar till 5 min före Hässleholm, ankomst 19:22', () => {
-    const x = rows({ 'Avgang|M': done('18:30', 4), 'Ankomst|Lu': done('18:42', 4), 'Avgang|Lu': done('18:44', 4), 'Avgang|Mlb': done('19:12', 4), 'Ankomst|Hm': { TrackAtLocation: '3' } })
-    expect(alertsAt(x, now('19:16')).alerts.some((a) => a.kind === 'stop')).toBe(false)
-    const stop = alertsAt(x, now('19:17')).alerts.find((a) => a.kind === 'stop')
-    expect(stop.title).toBe('Hässleholm C om 5 min')
+  it('passerad Mellby 4 min sent (19:16) → notis direkt, ankomst 19:22', () => {
+    const late = { 'Avgang|M': done('18:30', 4), 'Ankomst|Lu': done('18:42', 4), 'Avgang|Lu': done('18:44', 4), 'Ankomst|Hm': { TrackAtLocation: '3' } }
+    expect(stopAt(rows(late), '19:15')).toBeUndefined()
+    const stop = stopAt(rows({ ...late, 'Avgang|Mlb': done('19:12', 4) }), '19:16')
+    expect(stop.title).toBe('Hässleholm C om 6 min')
     expect(stop.body).toBe('Ankomst 19:22 · spår 3')
   })
 
-  it('4 min tidigt vid Mellby → påminnelse 5 min före, ankomst 19:14', () => {
-    const x = rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': done('18:42'), 'Avgang|Lu': done('18:44'), 'Avgang|Mlb': { TimeAtLocation: at('19:08') } })
-    expect(alertsAt(x, now('19:08')).alerts.some((a) => a.kind === 'stop')).toBe(false)
-    const stop = alertsAt(x, now('19:09')).alerts.find((a) => a.kind === 'stop')
-    expect(stop.title).toBe('Hässleholm C om 5 min')
+  it('4 min tidigt vid Mellby → ankomst 19:14', () => {
+    const stop = stopAt(rows({ ...toLund, 'Avgang|Mlb': { TimeAtLocation: at('19:08') } }), '19:08')
+    expect(stop.title).toBe('Hässleholm C om 6 min')
     expect(stop.body).toBe('Ankomst 19:14')
   })
 
-  it('utan passage: när beräknad ankomst är 5 min bort', () => {
-    const x = rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': done('18:42'), 'Avgang|Lu': done('18:44'), 'Ankomst|Hm': { EstimatedTimeAtLocation: at('19:25') } })
-    expect(alertsAt(x, now('19:15')).alerts.some((a) => a.kind === 'stop')).toBe(false)
-    expect(alertsAt(x, now('19:20')).alerts.find((a) => a.kind === 'stop').title).toBe('Hässleholm C om 5 min')
+  it('prognosen flyttar inte notisen när tåget nyss har passerat något (524 mot Norrköping 30/12)', () => {
+    for (const est of ['19:10', '19:25']) {
+      const x = rows({ ...toLund, 'Avgang|Mlb': done('19:12'), 'Ankomst|Hm': { EstimatedTimeAtLocation: at(est) } })
+      const stop = stopAt(x, '19:12')
+      expect(stop.title).toBe('Hässleholm C om 6 min')
+      expect(stop.why).toEqual({ eta: now('19:18'), from: 'passage', estimate: now(est) })
+    }
+  })
+
+  it('ingen rapport på 15 min: prognosen gäller', () => {
+    const x = rows({ ...toLund, 'Ankomst|Hm': { EstimatedTimeAtLocation: at('19:25') } })
+    expect(stopAt(x, '19:18')).toBeUndefined()
+    expect(stopAt(x, '19:19').why.from).toBe('prognos')
+  })
+
+  it('samma tåg i går körde in en minut från Mellby → en minut tidigare, aldrig mer', () => {
+    const x = rows({ ...toLund, 'Avgang|Mlb': done('19:12') }), r = run(x, now('19:12'))
+    const arr = r.rows.find((a) => a.LocationSignature === 'Hm' && a.ActivityType === 'Ankomst')
+    const eta = (hm) => arrivalEta(r.rows, arr, { now: now('19:12'), before: rows({ 'Avgang|Mlb': done('19:12'), 'Ankomst|Hm': { TimeAtLocation: at(hm) } }) }).eta
+    expect(eta('19:17')).toBe(now('19:17'))
+    expect(eta('19:15')).toBe(now('19:17'))
+    expect(eta('19:21')).toBe(now('19:18'))
+  })
+
+  it('kollen en gång i minuten ger alltid 5,5–6,5 min före beräknad ankomst', () => {
+    for (let s = 0; s < 60; s += 7) {
+      const x = rows({ ...toLund, 'Avgang|Mlb': { TimeAtLocation: at('19:05', String(s).padStart(2, '0')) } })
+      let t = now('19:00'); while (!alertsAt(x, t).alerts.some((a) => a.kind === 'stop')) t += 60_000
+      const lead = (now('19:11') + s * 1000 - t) / 60_000
+      expect(lead).toBeGreaterThan(5); expect(lead).toBeLessThanOrEqual(6.5)
+    }
   })
 
   it('bara min del av tåget: inget för Alvesta när jag kliver av i Hässleholm', () => {
