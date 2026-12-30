@@ -78,3 +78,11 @@ describe('nytt spår och ökad försening', () => {
     expect(c.memory.delay).toBe(8)
   })
 })
+
+describe('endast påstigande', () => {
+  it('Lund ger notis 5 min före, fast ankomsten inte är annonserad', () => {
+    const stop = alertsAt(rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': { Advertised: false } }), now('18:37')).alerts.find((a) => a.kind === 'stop')
+    expect(stop.title).toBe('Lund C om 5 min')
+    expect(stop.body).toContain('endast påstigande')
+  })
+})

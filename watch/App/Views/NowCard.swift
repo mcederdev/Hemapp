@@ -111,6 +111,7 @@ struct PrimaryBox: View {
                 Text(primary.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 Text(primary.stop.name).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
                 TimesView(time: primary.time)
+                if let x = primary.stop.exchangeText { Text(x).font(.caption2).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7) }
             }
             .layoutPriority(1)   // station och tider går före spårrubriken på små klockor
             Spacer(minLength: 2)

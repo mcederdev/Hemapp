@@ -9,12 +9,13 @@
 //  3. Tåget har tappat mer än 5 minuter sedan förra förseningsnotisen (eller sedan servern först såg tåget).
 // Varje notis har en nyckel så att den bara skickas en gång.
 
+import { servedRows } from './live.js'
+
 const MIN = 60_000
 const T = (s) => (s ? Date.parse(s) : NaN)
 const actualOf = (r) => T(r.TimeAtLocationWithSeconds || r.TimeAtLocation)
 const plannedOf = (r) => T(r.AdvertisedTimeAtLocation)
 const estimatedOf = (r) => T(r.EstimatedTimeAtLocation)
-const advertised = (r) => r.Advertised !== false
 const isArrival = (r) => r.ActivityType === 'Ankomst'
 
 export const LEAD_MIN = 5            // påminnelse så här många minuter före ankomst
@@ -23,6 +24,8 @@ const TRIGGER_TO = 4 * MIN
 const TRIGGER_IDEAL = 6 * MIN
 const STALE_PASSAGE = 15 * MIN       // en passage äldre än så skickar ingen notis (då har klockan redan fått veta)
 const DELAY_STEP = 6                 // minuter: förseningsnotis först när tåget tappat mer än 5 min
+
+const EXCHANGE = { boarding: 'endast påstigande', alighting: 'endast avstigande' }
 
 const hm = (ms) => (Number.isFinite(ms) ? new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)) : '')
 
@@ -57,7 +60,7 @@ export function pushAlerts(run, status, opts = {}) {
   const name = (sig) => opts.name?.(sig) || status.stops?.find((s) => s.signature === sig)?.name || sig
 
   // Min del av tåget: från påstigningen till och med avstigningen
-  const rows = all.filter(advertised)
+  const rows = servedRows(all)
   let start = 0, end = rows.length - 1
   if (opts.fromSig) { const i = rows.findIndex((r) => r.LocationSignature === opts.fromSig && !isArrival(r)); if (i >= 0) start = i }
   if (opts.toSig) { const i = rows.findIndex((r, k) => k > start && r.LocationSignature === opts.toSig && isArrival(r)); if (i >= 0) end = i }
@@ -84,7 +87,7 @@ export function pushAlerts(run, status, opts = {}) {
         key: `stop|${id}|${arr.LocationSignature}|${planned}`, kind: 'stop',
         title: `${name(arr.LocationSignature)} om ${left} min`,
         subtitle: [`Tåg ${run.train}`, track ? `spår ${track}` : null].filter(Boolean).join(' · '),
-        body: [`Ankomst ${hm(eta)}`, track ? `spår ${track}` : null].filter(Boolean).join(' · ')
+        body: [`Ankomst ${hm(eta)}`, track ? `spår ${track}` : null, EXCHANGE[status.stops?.find((s) => s.signature === arr.LocationSignature)?.exchange]].filter(Boolean).join(' · ')
       })
     }
   }

@@ -481,3 +481,44 @@ describe('funktionen min-tur', () => {
     expect((await call({ action: 'pair_claim', code: b.body.code })).status).toBe(200)
   })
 })
+
+// Lund och Södertälje: bara den ena raden är annonserad, den andra ligger bland driftplatserna
+describe('endast på- eller avstigande', () => {
+  const silent = { Advertised: false }
+  const d = '2026-12-28'
+  const left = { TimeAtLocation: at(d, '07:08') }
+
+  it('Lund norrut är nästa uppehåll, endast påstigande, med ankomsttid', () => {
+    const s = status(run526(d, { 'Avgang|M': left, 'Ankomst|Lu': silent }), now(d, '07:12'))
+    expect(s.next).toMatchObject({ name: 'Lund C', kind: 'arrival', exchange: 'boarding' })
+    expect(s.next.arrival.planned).toBe(new Date(at(d, '07:20')).toISOString())
+    expect(s.stops.find((x) => x.name === 'Hässleholm C').exchange).toBeUndefined()
+  })
+
+  it('från Danmark är båda annonserade i Lund: ingen text', () => {
+    expect(status(run526(d, { 'Avgang|M': left }), now(d, '07:12')).next.exchange).toBeUndefined()
+  })
+
+  it('står i Lund när den tysta ankomsten är rapporterad', () => {
+    const s = status(run526(d, { 'Avgang|M': left, 'Ankomst|Lu': { ...silent, TimeAtLocation: at(d, '07:20') } }), now(d, '07:21'))
+    expect(s.state).toBe('at_station')
+    expect(s.here).toMatchObject({ name: 'Lund C', exchange: 'boarding' })
+    expect(s.next.name).toBe('Hässleholm C')
+  })
+
+  it('utan ankomstrad alls visas Lund ändå', () => {
+    const rows = run526(d, { 'Avgang|M': left }).filter((r) => !(r.LocationSignature === 'Lu' && r.ActivityType === 'Ankomst'))
+    expect(status(rows, now(d, '07:12')).next).toMatchObject({ name: 'Lund C', arrival: null, exchange: 'boarding' })
+  })
+
+  it('endast avstigande när bara ankomsten är annonserad, men aldrig på första eller sista stationen', () => {
+    const s = status(run526(d, { 'Avgang|Lp': silent }), now(d, '06:50'))
+    expect(s.stops.map((x) => x.exchange ?? null)).toEqual([null, null, null, null, 'alighting', null])
+    expect(s.stops.find((x) => x.name === 'Linköping C').departure).not.toBeNull()
+  })
+
+  it('en driftplats som bara passeras blir inget uppehåll', () => {
+    const rows = [...run526(d, { 'Avgang|M': left }), { ...run526(d)[0], LocationSignature: 'Mlb', Advertised: false, AdvertisedTimeAtLocation: at(d, '07:44') }]
+    expect(status(rows, now(d, '07:12')).stops.some((x) => x.signature === 'Mlb')).toBe(false)
+  })
+})

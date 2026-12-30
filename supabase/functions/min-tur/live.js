@@ -60,6 +60,24 @@ export function groupRuns(rows) {
   }).sort((a, b) => plannedOf(a.rows[0]) - plannedOf(b.rows[0]))
 }
 
+/**
+ * Raderna där tåget stannar för resande. Vid ett uppehåll för bara påstigande (Lund norrut från Malmö) är bara avgången
+ * annonserad, och för bara avstigande (Södertälje mot Stockholm) bara ankomsten. Den andra raden ligger då bland
+ * driftplatserna (Advertised false) och tas med här, så att uppehållet får både ankomst och avgång.
+ */
+export function servedRows(all) {
+  const rows = all.filter(advertised)
+  const extra = new Set()
+  rows.forEach((r, i) => {
+    const arr = isArrival(r), other = rows[arr ? i + 1 : i - 1]
+    if (!other || (other.LocationSignature === r.LocationSignature && isArrival(other) !== arr)) return   // första, sista eller helt uppehåll
+    const hit = all.find((x) => !advertised(x) && x.LocationSignature === r.LocationSignature && isArrival(x) !== arr
+      && (arr ? plannedOf(x) >= plannedOf(r) : plannedOf(x) <= plannedOf(r)) && Math.abs(plannedOf(x) - plannedOf(r)) <= 60 * MIN)
+    if (hit) extra.add(hit)
+  })
+  return extra.size ? all.filter((r) => advertised(r) || extra.has(r)) : rows
+}
+
 const lastActualIndex = (rows) => { let li = -1; rows.forEach((r, i) => { if (Number.isFinite(actualOf(r))) li = i }); return li }
 const finished = (rows) => { const li = lastActualIndex(rows); return li >= 0 && !rows.slice(li + 1).some((r) => !r.Canceled) }
 
@@ -112,6 +130,11 @@ function stopsOf(rows, name) {
       track: r.TrackAtLocation || null, trackChanged: trackChanged(r), canceled: !!r.Canceled, rows: [r]
     })
   }
+  out.forEach((s, i) => {
+    const arr = s.rows.some((r) => isArrival(r) && advertised(r)), dep = s.rows.some((r) => !isArrival(r) && advertised(r))
+    if (dep && !arr && i > 0) s.exchange = 'boarding'                    // endast påstigande
+    else if (arr && !dep && i < out.length - 1) s.exchange = 'alighting' // endast avstigande
+  })
   return out
 }
 const publicStop = ({ rows, ...s }) => s
@@ -196,7 +219,7 @@ export function trainStatus(run, position, ctx) {
   const name = (sig) => ctx.stations?.[sig]?.name || sig
   const codeText = (c) => ctx.codes?.[c] || GROUP[String(c || '')[0]] || 'Okänd orsakskod'
   const all = run.rows
-  const rows = all.filter(advertised)
+  const rows = servedRows(all)
   const stops = stopsOf(rows, name)
   const li = lastActualIndex(rows)
   const last = li >= 0 ? rows[li] : null
@@ -238,7 +261,7 @@ export function trainStatus(run, position, ctx) {
   let next = null, nextKind = null
   if (state === 'not_departed') { next = upcoming.find((s) => !s.canceled) || null; nextKind = 'departure' }
   else if (state === 'running' || state === 'at_station') {
-    next = upcoming.find((s) => !s.canceled && s.arrival && !s.rows.every((r) => doneRows.has(r)) && s.signature !== (state === 'at_station' ? last.LocationSignature : null)) || null
+    next = upcoming.find((s) => !s.canceled && (s.arrival || s.exchange) && !s.rows.every((r) => doneRows.has(r)) && s.signature !== (state === 'at_station' ? last.LocationSignature : null)) || null
     nextKind = 'arrival'
   }
   const here = state === 'at_station' ? stops.find((s) => s.rows.includes(last)) : null
@@ -352,11 +375,12 @@ export function breakTimes(brk, prevLeg) {
  * leg = { from, to, depLocal: 'YYYY-MM-DDTHH:MM', arrLocal }. Ger { fromName, toName, fromSig, toSig }.
  */
 export function legEnds(run, leg, stations) {
+  const served = run ? servedRows(run.rows) : []
   const byTime = (kind, local) => {
     if (!run || !local) return null
     const [d, hm] = local.split('T')
-    return run.rows
-      .filter((r) => advertised(r) && r.ActivityType === kind && day(r.AdvertisedTimeAtLocation) === d)
+    return served
+      .filter((r) => r.ActivityType === kind && day(r.AdvertisedTimeAtLocation) === d)
       .map((r) => ({ r, diff: Math.abs(localMinutes(r.AdvertisedTimeAtLocation) - toMinutes(hm)) }))
       .filter((x) => x.diff <= 3).sort((a, b) => a.diff - b.diff)[0]?.r || null
   }

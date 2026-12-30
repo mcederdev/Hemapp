@@ -37,7 +37,15 @@ struct Stop: Codable, Hashable, Sendable {
     var trackChanged: Bool?
     var canceled: Bool?
     var kind: String?
+    var exchange: String? = nil   // boarding = endast påstigande, alighting = endast avstigande
 
+    var exchangeText: String? {
+        switch exchange {
+        case "boarding": return "Endast påstigande"
+        case "alighting": return "Endast avstigande"
+        default: return nil
+        }
+    }
     var isTrackChanged: Bool { trackChanged ?? false }
     var isCanceled: Bool { canceled ?? false }
 }

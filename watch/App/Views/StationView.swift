@@ -89,12 +89,18 @@ struct StationView: View {
         }
     }
 
+    private func exchange(_ text: String) -> some View {
+        Text(text).font(.caption2.weight(.semibold)).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7)
+    }
+
     private func box(slim: Bool) -> some View {
         HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 1) {
                 if isDeparture {
                     Text(moment.stop.name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                    if let a = moment.stop.arrival, let at = a.actual, let planned = a.planned {
+                    if let x = moment.stop.exchangeText {
+                        exchange(x)
+                    } else if let a = moment.stop.arrival, let at = a.actual, let planned = a.planned {
                         let late = Int(at.timeIntervalSince(planned) / 60)
                         Text("Kom \(Display.time(at)), \(late == 0 ? "i tid" : Display.delayText(late))")
                             .font(.caption2).foregroundStyle(late > 0 ? .red : .green).lineLimit(1).minimumScaleFactor(0.7)
@@ -102,7 +108,11 @@ struct StationView: View {
                 } else {
                     let late = Display.isLate(StopTime(planned: moment.stop.arrival?.planned, estimated: moment.target))
                     Text("Ank \(Display.time(moment.target))").font(.footnote.weight(.semibold)).foregroundStyle(late ? .red : .primary)
-                    if let dwell = moment.dwellMinutes {
+                    if let x = moment.stop.exchangeText {
+                        // Ersätter raden "Uppehåll …", så att rutan inte blir högre
+                        if let d = moment.stop.departure?.planned { Text("Avg \(Display.time(d))").font(.footnote.weight(.semibold)) }
+                        exchange(x)
+                    } else if let dwell = moment.dwellMinutes {
                         Text("Avg \(Display.time(moment.stop.departure?.planned))").font(.footnote.weight(.semibold))
                         if !slim { Text("Uppehåll \(dwell) min").font(.caption2).foregroundStyle(.secondary) }
                     } else {

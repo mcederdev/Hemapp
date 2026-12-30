@@ -240,6 +240,18 @@ final class MomentTests: XCTestCase {
     }
 }
 
+final class ExchangeTests: XCTestCase {
+    func testExchangeText() throws {
+        let json = #"{"signature":"Lu","name":"Lund C","arrival":null,"departure":null,"exchange":"boarding"}"#
+        var stop = try JSON.decoder.decode(Stop.self, from: Data(json.utf8))
+        XCTAssertEqual(stop.exchangeText, "Endast påstigande")
+        stop.exchange = "alighting"
+        XCTAssertEqual(stop.exchangeText, "Endast avstigande")
+        stop.exchange = nil
+        XCTAssertNil(stop.exchangeText)
+    }
+}
+
 // Serverns felsvar blir rätt fel i appen (401 visar kopplingen igen)
 final class APIClientTests: XCTestCase {
     func testErrorMapping() {

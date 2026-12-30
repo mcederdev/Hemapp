@@ -81,6 +81,7 @@ struct PassedRow: View {
                     Text(Display.time(t?.actual ?? t?.planned)).font(.footnote.monospacedDigit())
                     if late != 0 { Text(late > 0 ? "+\(late)" : "\(late)").font(.caption2.monospacedDigit()) }
                 }
+                if let x = stop.exchangeText { Text(x).font(.caption2) }
             }
             Spacer(minLength: 2)
             if let track = stop.track { Text(track).font(.footnote.weight(.semibold).monospacedDigit()) }
@@ -100,6 +101,7 @@ struct StopRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(stop.name).font(.footnote.weight(.semibold)).strikethrough(stop.isCanceled)
                 TimesView(time: time).font(.footnote)
+                if let x = stop.exchangeText { Text(x).font(.caption2).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7) }
             }
             Spacer(minLength: 2)
             if let track = stop.track {
