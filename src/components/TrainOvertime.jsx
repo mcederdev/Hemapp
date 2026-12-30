@@ -16,8 +16,11 @@ const monthLabel = (m) => { const s = monthName(m + '-01'); return s[0].toUpperC
 
 // Förslag på övertid från försenade tåg: ett kort per förslag med Lägg till och Nej
 export function TrainSuggestions({ me, regRows, reloadRegs, suggestions, ot, s, minMinutes }) {
+  // Orsaken per förslag: Trafikverkets text som förval, Magnus bekräftar eller skriver en tydligare
+  const [reasons, setReasons] = useState({})
+  const reasonOf = (x) => reasons[x.key] ?? x.reason ?? ''
   const add = async (x) => {
-    const note = suggestionNote(x, KIND_LABEL[x.kind] || x.kind)
+    const note = suggestionNote(x, KIND_LABEL[x.kind] || x.kind, reasonOf(x))
     if (await ot.insert({ member_id: me.id, day: x.day, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), note, kvarts_min: x.kvartsMin || 0 })) confirmSaved('Övertid tillagd')
   }
   const dismiss = async (x) => {
@@ -31,7 +34,9 @@ export function TrainSuggestions({ me, regRows, reloadRegs, suggestions, ot, s, 
     return (
       <div key={x.key} className="card stack todo-card">
         <div className="row between"><span>Tåg {x.train} kom {x.delay} min sent</span>{!!s?.salary && <strong className="nowrap">{kr(overtimePay(sp, s))}</strong>}</div>
-        <span className="muted small">{prettyDay(x.day)} · {hm(x.start)}–{hm(x.end)} {KIND_LABEL[x.kind] || x.kind} · {fmtH(x.minutes)}{x.reason ? ` · Orsak: ${x.reason}` : ''}</span>
+        <span className="muted small">{prettyDay(x.day)} · {hm(x.start)}–{hm(x.end)} {KIND_LABEL[x.kind] || x.kind} · {fmtH(x.minutes)}</span>
+        <input aria-label={`Orsak till att tåg ${x.train} var sent`} placeholder="Orsak, t.ex. signalfel i Hässleholm" value={reasonOf(x)} onChange={(e) => setReasons({ ...reasons, [x.key]: e.target.value })} />
+        {!reasonOf(x).trim() && <span className="muted small">Skriv orsaken, den blir motiveringen i IVU.</span>}
         {x.kind.includes('kvartstid') && <span className="muted small">{x.kvartsMin} min i kvartstid ger övertid för ¾, eftersom kvartstiden redan är betald med ¼.</span>}
         <div className="row"><button className="primary grow" onClick={() => add(x)}>Lägg till</button><button onClick={() => dismiss(x)}>Nej</button></div>
       </div>

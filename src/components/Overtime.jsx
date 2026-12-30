@@ -216,7 +216,7 @@ export default function Overtime({ householdId, me, household }) {
               }} /></label>
             <label className="row small"><input type="checkbox" checked={form.free} onChange={(e) => setForm({ ...form, free: e.target.checked })} /> Det var en arbetsfri dag för mig (räknas som annan tid)</label>
             <label className="field"><span className="muted small">Varav i kvartstid (minuter, valfritt). Kvartstid är redan betald med ¼, så de minuterna ger övertid för ¾.</span><input inputMode="numeric" placeholder="0" value={form.kvarts || ''} onChange={(e) => setForm({ ...form, kvarts: e.target.value.replace(/\D/g, '') })} /></label>
-            <input placeholder="Anteckning (valfritt)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            <input placeholder="Orsak, t.ex. tåg 545 försenat 4 min, signalfel" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             {preview && (
               <div className="card small">
                 {preview.short ? <span className="muted">Under {minOf(s)} minuter ersätts inte.</span> : <>
