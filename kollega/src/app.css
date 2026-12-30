@@ -30,3 +30,9 @@ input.short { width: 110px; text-align: right; } form.row input:not([type=checkb
 summary { list-style: none; cursor: pointer; min-height: 32px; } summary::-webkit-details-marker { display: none; } summary::after { content: '›'; float: right; transition: transform .15s; } details[open] summary::after { transform: rotate(90deg); }
 footer { margin-top: 24px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.list li > span { flex: 1; min-width: 0; }
+input.reason { width: 100%; margin: 6px 0 4px; font-size: 15px; min-height: 40px; padding: 8px 10px; }
+.note-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.copy { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--card); color: var(--accent); border-radius: 999px; padding: 6px 12px; min-height: 36px; flex: none; cursor: pointer; transition: transform .12s ease; }
+.copy.done { border-color: var(--accent); animation: pulse .3s ease; }
+@keyframes pulse { 50% { transform: scale(1.08); } }

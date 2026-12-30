@@ -9,7 +9,7 @@ import Admin from './Admin.jsx'
 const KEY = 'otob:v1'
 export const API = 'https://bavlvzgtdjhibhqgtkww.supabase.co/functions/v1/kollega'
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {} } catch { return {} } }
-const DEFAULTS = { kod: '', salary: '', minMinutes: 0, hideShort: false, prefix: '', manual: [], dismissed: [], rates: null, events: [] }
+const DEFAULTS = { kod: '', salary: '', minMinutes: 0, hideShort: false, prefix: '', manual: [], dismissed: [], reasons: {}, rates: null, events: [] }
 
 const kr = (n) => `${Math.round(n).toLocaleString('sv-SE')} kr`
 const hm = (d) => d.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
@@ -71,9 +71,9 @@ function Calculator() {
   const tourList = useMemo(() => shiftTours(shifts, regs, trainRows), [shifts, regs, trainRows])
   const suggestions = useMemo(() => trainSuggestions(tourList, st.manual, st.dismissed), [tourList, st.manual, st.dismissed])
   const otRows = useMemo(() => [
-    ...suggestions.map((x) => ({ id: x.key, auto: true, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), free_day: false, kvarts_min: x.kvartsMin || 0, note: suggestionNote(x, KIND_LABEL[x.kind] || x.kind) })),
+    ...suggestions.map((x) => ({ id: x.key, auto: true, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), free_day: false, kvarts_min: x.kvartsMin || 0, kind: KIND_LABEL[x.kind] || x.kind, reason: st.reasons?.[x.key] ?? x.reason ?? '', note: suggestionNote(x, st.reasons?.[x.key] ?? x.reason) })),
     ...st.manual
-  ], [suggestions, st.manual])
+  ], [suggestions, st.manual, st.reasons])
   const layovers = useMemo(() => autoLayovers(tourList, tourKey), [tourList])
   const rateOf = useMemo(() => (st.rates ? () => st.rates : obRates), [st.rates])
   const salary = { salary: Number(st.salary) || 0, div_day: 94, div_other: 72 }
@@ -218,7 +218,12 @@ function MonthView({ month, t, st, set, regs, tourList, otRows, layovers, rateOf
             <li key={o.id}>
               <span>
                 <b>{dayLabel(new Date(o.starts_at))} {hm(new Date(o.starts_at))}–{hm(new Date(o.ends_at))}</b> {h(otMinutes(o))}
-                {o.note && <span className="muted small block">{o.note}</span>}
+                {o.auto && <span className="muted small block">{o.kind}</span>}
+                {o.auto && (
+                  <input className="reason" value={o.reason} placeholder="Orsak, t.ex. signalfel i Lund" aria-label="Orsak"
+                    onChange={(e) => { const v = e.target.value; set((s) => ({ reasons: { ...s.reasons, [o.id]: v } })) }} />
+                )}
+                {o.note && <CopyNote text={o.note} />}
               </span>
               <button className="x" aria-label={o.auto ? 'Räkna inte' : 'Ta bort'} title={o.auto ? 'Räkna inte' : 'Ta bort'}
                 onClick={() => o.auto ? set((s) => ({ dismissed: [...s.dismissed, o.id] })) : set((s) => ({ manual: s.manual.filter((m) => m.id !== o.id) }))}>×</button>
@@ -234,6 +239,20 @@ function MonthView({ month, t, st, set, regs, tourList, otRows, layovers, rateOf
 
 const salary = (st) => Number(st.salary) > 0
 
+// Motiveringen att klistra in i IVU, t.ex. "Tåg 545 försenat 4 min, signalfel i Lund". Kopiera ger en kort bekräftelse.
+function CopyNote({ text }) {
+  const [done, setDone] = useState(false)
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1200) } catch { /* inget urklipp */ }
+  }
+  return (
+    <span className="note-row">
+      <span className="small">{text}</span>
+      <button type="button" className={done ? 'copy done' : 'copy'} onClick={copy}>{done ? '✓ Kopierat' : 'Kopiera'}</button>
+    </span>
+  )
+}
+
 function AddOvertime({ month, onDone }) {
   const today = ymdLocal(new Date())
   const [v, setV] = useState({ day: today.startsWith(month) ? today : `${month}-01`, from: '', to: '', free: false, note: '' })
@@ -242,7 +261,7 @@ function AddOvertime({ month, onDone }) {
     if (!v.from || !v.to) return
     const s = new Date(`${v.day}T${v.from}`), en = new Date(`${v.day}T${v.to}`)
     if (en <= s) en.setDate(en.getDate() + 1)
-    onDone({ id: `m${Date.now()}`, starts_at: s.toISOString(), ends_at: en.toISOString(), free_day: v.free, note: v.note.trim() || 'Egen övertid' })
+    onDone({ id: `m${Date.now()}`, starts_at: s.toISOString(), ends_at: en.toISOString(), free_day: v.free, note: v.note.trim() })
   }
   return (
     <form className="stack" onSubmit={submit}>
@@ -250,7 +269,7 @@ function AddOvertime({ month, onDone }) {
       <label className="row"><span>Från</span><input type="time" value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })} required /></label>
       <label className="row"><span>Till</span><input type="time" value={v.to} onChange={(e) => setV({ ...v, to: e.target.value })} required /></label>
       <label className="row"><span>Arbetsfri dag (räknas som annan tid)</span><input type="checkbox" checked={v.free} onChange={(e) => setV({ ...v, free: e.target.checked })} /></label>
-      <label className="row"><span>Anteckning</span><input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="t.ex. extrapass" /></label>
+      <label className="row"><span>Orsak</span><input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="t.ex. tåg 545 försenat 4 min, signalfel" /></label>
       <div className="row"><button className="btn">Lägg till</button><button type="button" className="btn ghost" onClick={() => onDone(null)}>Avbryt</button></div>
     </form>
   )
