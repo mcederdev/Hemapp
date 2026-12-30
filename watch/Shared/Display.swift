@@ -88,10 +88,10 @@ enum Display {
         case .atStation:
             if let here = s.here { return Primary(title: "Avgår härifrån", stop: here, time: here.departure) }
             guard let stop = s.next else { return nil }
-            return Primary(title: "Nästa uppehåll", stop: stop, time: stop.shownTime)
+            return Primary(title: "Nästa", stop: stop, time: stop.shownTime)
         case .running:
             guard let stop = s.next else { return nil }
-            return Primary(title: "Nästa uppehåll", stop: stop, time: stop.shownTime)
+            return Primary(title: "Nästa", stop: stop, time: stop.shownTime)
         case .arrived, .canceled, .unknown:
             return nil
         }

@@ -73,13 +73,15 @@ enum Demo {
                             delayMinutes: 4, partlyCanceled: false, beyondData: false,
                             reasons: ["Fordonsfel"], possibleReasons: [PossibleReason(code: "ISA05", text: "Signalställverk, RBC eller linjeblockering", place: "Hm", at: t(now, -30))],
                             fetchedAt: fetched)
-        let upcoming = [
+        var upcoming = [
             stop("Hm", "Hässleholm C", arr: t(now, 3), dep: t(now, 5), est: 4, track: "3"),
             stop("Av", "Alvesta", arr: t(now, 51), dep: t(now, 53), est: 4, track: "2"),
             stop("N", "Nässjö C", arr: t(now, 85), dep: t(now, 86), est: 3, track: "5"),
             stop("Lp", "Linköping C", arr: t(now, 139), dep: t(now, 141), est: 2, track: "1"),
             stop("Cst", "Stockholm C", arr: t(now, 230), dep: nil, track: "14")
         ]
+        // Påhittade sidor
+        for (i, side) in ["V", "V", "H", "H", "V"].enumerated() { upcoming[i].side = side }
         s.stops = upcoming
         s.next = upcoming[0]
         // Passerade: Malmö C och Lund C, med verklig tid
@@ -93,7 +95,8 @@ enum Demo {
         switch scenario {
         case .running, .stale, .offline, .noTour, .done, .rast, .station: break
         case .disruption:
-            s.next = stop("Lu", "Lund C", arr: t(now, 9), dep: t(now, 10), track: "1")
+            s.next = stop("Lu", "Lund C", arr: t(now, 1), dep: t(now, 2), track: "1")
+            s.next?.side = "H"
             s.next?.exchange = "boarding"
             s.stops = [s.next!] + upcoming; s.passedStops = Array(s.passedStops?.prefix(1) ?? [])
             s.place = Place(kind: "left", signature: "M", name: "Malmö C", at: t(now, -2))
@@ -144,7 +147,7 @@ enum Demo {
         var tour = Demo.tour(.running, now: now)
         var s = status(train: "526", scenario: .running, now: now)
         var hm = stop("Hm", "Hässleholm C", arr: t(start, 1), dep: t(start, 2), track: "3")
-        hm.departure?.technical = t(start, 3)
+        hm.departure?.technical = t(start, 3); hm.side = "V"
         let av = stop("Av", "Alvesta", arr: t(start, 47), dep: t(start, 49), track: "2")
         s.delayMinutes = 0; s.reasons = []; s.possibleReasons = []
         s.next = hm; s.stops = [hm, av]

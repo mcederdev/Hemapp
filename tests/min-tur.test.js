@@ -1,7 +1,7 @@
 // Tåginfo för klockan (supabase/functions/min-tur). Allt här använder PÅHITTADE svar från Trafikverket,
 // byggda efter datamodellen. Inget är provat mot riktig data i de här testerna.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses } from '../supabase/functions/min-tur/live.js'
+import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses, platformSide } from '../supabase/functions/min-tur/live.js'
 
 const stations = {
   M: { name: 'Malmö C', lon: 13.0007, lat: 55.6096 },
@@ -588,5 +588,30 @@ describe('vilket tåg en händelse beror på (1409)', () => {
   })
   it('svarar inte 1409 är listan oförändrad', () => {
     expect(nameCauses(s, run, { a: null }).possibleReasons).toEqual(s.possibleReasons)
+  })
+})
+
+// Påhittade stationer och sidor. Den riktiga listan ligger bara i databasen.
+describe('avstigningssida', () => {
+  const sides = { X: [['1 3a', { A: 'H', B: 'V' }], ['2', { A: 'V', B: 'H' }], ['9', { A: 'B', B: 'B' }]], End: [['1', { '*': 'H' }]], Hm: [['3', { Lu: 'V', Av: 'H' }]] }
+  it('beror på spår och varifrån tåget kommer', () => {
+    expect(platformSide(sides, 'X', '1', ['A', 'X', 'B'])).toBe('H')
+    expect(platformSide(sides, 'X', '1', ['B', 'X', 'A'])).toBe('V')
+    expect(platformSide(sides, 'X', '3A', ['Q', 'A', 'P', 'X'])).toBe('H')
+    expect(platformSide(sides, 'X', '9', ['A', 'X', 'B'])).toBe('B')
+    expect(platformSide(sides, 'End', '1', ['Q', 'End'])).toBe('H')
+  })
+  it('ingen sida när det är osäkert', () => {
+    expect(platformSide(sides, 'X', '4', ['A', 'X', 'B'])).toBeNull()
+    expect(platformSide(sides, 'X', null, ['A', 'X', 'B'])).toBeNull()
+    expect(platformSide(sides, 'X', '1', ['Q', 'X', 'B'])).toBeNull()
+    expect(platformSide(sides, 'X', '1', ['A', 'B', 'X'])).toBeNull()
+    expect(platformSide(sides, 'Y', '1', ['A', 'Y'])).toBeNull()
+    expect(platformSide(undefined, 'X', '1', ['A', 'X'])).toBeNull()
+  })
+  it('följer med på uppehållet och byter med spåret', () => {
+    const go = (track) => trainStatus(pickRun(groupRuns(run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Hm': { TrackAtLocation: track } }))), null, { stations, codes, sides, now: now('2026-12-28', '07:12') })
+    expect(go('3').stops.find((x) => x.signature === 'Hm').side).toBe('V')
+    expect(go('5').stops.find((x) => x.signature === 'Hm').side).toBeUndefined()
   })
 })

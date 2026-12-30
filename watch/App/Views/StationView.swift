@@ -125,6 +125,7 @@ struct StationView: View {
                 VStack(spacing: -2) {
                     Text(moment.stop.isTrackChanged ? "Nytt spår" : "Spår").font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
                     Text(track).font(.system(size: 28, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.5)
+                    if let side = moment.stop.sideText { SideTag(text: side) }
                 }
                 .foregroundStyle(moment.stop.isTrackChanged ? .orange : .primary)
             }

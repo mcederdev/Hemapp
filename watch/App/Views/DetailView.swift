@@ -128,9 +128,10 @@ struct StopRow: View {
                 VStack(spacing: 0) {
                     if stop.isTrackChanged { Text("Nytt").font(.system(size: 9, weight: .semibold)) }
                     Text(track).font(.title3.weight(.bold).monospacedDigit())
+                    if let side = stop.sideText { SideTag(text: side) }
                 }
                 .foregroundStyle(stop.isTrackChanged ? .orange : .primary)
-                .accessibilityLabel(stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)")
+                .accessibilityLabel((stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)") + stop.sideLabel)
             }
         }
         .accessibilityElement(children: .combine)

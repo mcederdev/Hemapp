@@ -39,6 +39,26 @@ struct Stop: Codable, Hashable, Sendable {
     var kind: String?
     var exchange: String? = nil   // boarding = endast påstigande, alighting = endast avstigande
 
+    var side: String? = nil       // plattformens sida i färdriktningen: H, V eller B (båda)
+
+    var sideText: String? {
+        switch side {
+        case "H": return "Hö"
+        case "V": return "Vä"
+        case "B": return "Hö+Vä"
+        default: return nil
+        }
+    }
+    /// För uppläsning
+    var sideLabel: String {
+        switch side {
+        case "H": return ", höger sida"
+        case "V": return ", vänster sida"
+        case "B": return ", båda sidorna"
+        default: return ""
+        }
+    }
+
     var exchangeText: String? {
         switch exchange {
         case "boarding": return "Endast påstigande"

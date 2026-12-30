@@ -116,7 +116,7 @@ struct PrimaryBox: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(primary.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 Text(primary.stop.name).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
-                TimesView(time: primary.time)
+                TimesView(time: primary.time, small: true)
                 if let x = primary.stop.exchangeText { Text(x).font(.caption2).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7) }
             }
             .layoutPriority(1)   // station och tider går före spårrubriken på små klockor
@@ -129,10 +129,11 @@ struct PrimaryBox: View {
                         .font(.system(size: trackSize, weight: .bold, design: .rounded))
                         .minimumScaleFactor(0.5).lineLimit(1)
                         .contentTransition(.numericText())
+                    if let side = primary.stop.sideText { SideTag(text: side) }
                 }
                 .foregroundStyle(primary.stop.isTrackChanged ? .orange : .primary)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(primary.stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)")
+                .accessibilityLabel((primary.stop.isTrackChanged ? "Nytt spår \(track)" : "Spår \(track)") + primary.stop.sideLabel)
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
@@ -140,9 +141,19 @@ struct PrimaryBox: View {
     }
 }
 
+/// Avstigningssida i färdriktningen, under spårnumret
+struct SideTag: View {
+    var text: String
+    var body: some View {
+        Text(text).font(.footnote.weight(.bold)).foregroundStyle(.cyan)
+            .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2)
+    }
+}
+
 /// Tidtabellstid, överstruken och med beräknad tid i orange när tåget är sent
 struct TimesView: View {
     var time: StopTime?
+    var small = false
     var body: some View {
         let late = Display.isLate(time)
         HStack(spacing: 5) {
@@ -153,7 +164,7 @@ struct TimesView: View {
                 Text(Display.time(time?.estimated ?? time?.actual)).foregroundStyle(.red)
             }
         }
-        .font(.body.monospacedDigit().weight(.semibold))
+        .font((small ? Font.callout : .body).monospacedDigit().weight(.semibold))
         .lineLimit(1).minimumScaleFactor(0.8)   // båda tiderna ska alltid synas hela
         .accessibilityLabel(late ? "Tidtabell \(Display.time(time?.planned)), beräknad \(Display.time(time?.estimated ?? time?.actual))" : "Klockan \(Display.time(time?.planned))")
     }

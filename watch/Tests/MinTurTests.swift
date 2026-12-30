@@ -81,7 +81,7 @@ final class DisplayTests: XCTestCase {
     func testPrimaryStopPerState() {
         let now = Date()
         XCTAssertEqual(Display.primary(Demo.status(train: "1", scenario: .notDeparted, now: now))?.title, "Avgår")
-        XCTAssertEqual(Display.primary(Demo.status(train: "1", scenario: .running, now: now))?.title, "Nästa uppehåll")
+        XCTAssertEqual(Display.primary(Demo.status(train: "1", scenario: .running, now: now))?.title, "Nästa")
         XCTAssertNil(Display.primary(Demo.status(train: "1", scenario: .canceled, now: now)))
         XCTAssertTrue(Display.isLate(Demo.status(train: "1", scenario: .running, now: now).next?.arrival))
     }
@@ -249,6 +249,15 @@ final class ExchangeTests: XCTestCase {
         XCTAssertEqual(stop.exchangeText, "Endast avstigande")
         stop.exchange = nil
         XCTAssertNil(stop.exchangeText)
+    }
+
+    func testSide() throws {
+        var stop = try JSON.decoder.decode(Stop.self, from: Data(#"{"signature":"X","name":"X","side":"H"}"#.utf8))
+        XCTAssertEqual(stop.sideText, "Hö")
+        stop.side = "V"
+        XCTAssertEqual(stop.sideText, "Vä")
+        stop.side = nil
+        XCTAssertNil(stop.sideText)
     }
 }
 

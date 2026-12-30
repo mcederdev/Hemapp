@@ -371,6 +371,30 @@ export function nameCauses(status, run, owners) {
   return { ...status, possibleReasons: list.sort((a, b) => Number(!!b.own) - Number(!!a.own)) }
 }
 
+// ---- Avstigningssida ----
+/**
+ * Plattformens sida i färdriktningen: 'H' höger, 'V' vänster, 'B' båda, null när det är osäkert.
+ * sides: { station: [["1 3 3a", { granne: 'H', … }], …] }, sidan för tåg som kommer FRÅN grannen ('*' = varifrån som helst).
+ * Listan ligger i databasen (app_secrets, platform_sides) och inte i repot.
+ * path: driftplatserna i ordning. Alla kända grannar före stationen ska ge samma svar och de efter det motsatta,
+ * annars visas ingen sida: hellre tomt än fel.
+ */
+export function platformSide(sides, sig, track, path) {
+  const table = sides?.[sig]
+  const t = String(track || '').trim().toLowerCase()
+  if (!table || !t) return null
+  const hit = table.find(([list]) => list.split(' ').includes(t))?.[1]
+  if (!hit) return null
+  if (hit['*']) return hit['*']
+  const at = path.indexOf(sig)
+  if (at < 0) return null
+  const known = (list) => [...new Set(list.map((s) => hit[s]).filter(Boolean))]
+  const before = known(path.slice(0, at)), after = known(path.slice(at + 1))
+  if (before.length !== 1 || after.length > 1) return null
+  if (after.length && before[0] !== 'B' && after[0] === before[0]) return null
+  return before[0]
+}
+
 /**
  * Hela svaret för ett tåg.
  * ctx = { stations: { SIG: { name, lon, lat } }, codes: { KOD: text }, events: RailwayEvent[], now: ms }
@@ -382,6 +406,8 @@ export function trainStatus(run, position, ctx) {
   const all = run.rows
   const rows = servedRows(all)
   const stops = stopsOf(rows, name)
+  const path = ctx.route?.length ? ctx.route.map((p) => p.sig) : stops.map((s) => s.signature)
+  for (const s of stops) { const side = platformSide(ctx.sides, s.signature, s.track, path); if (side) s.side = side }
   const li = lastActualIndex(rows)
   const last = li >= 0 ? rows[li] : null
   const rest = rows.slice(li + 1).filter((r) => !r.Canceled)
