@@ -20,7 +20,7 @@ export function TrainSuggestions({ me, regRows, reloadRegs, suggestions, ot, s, 
   const [reasons, setReasons] = useState({})
   const reasonOf = (x) => reasons[x.key] ?? x.reason ?? ''
   const add = async (x) => {
-    const note = suggestionNote(x, KIND_LABEL[x.kind] || x.kind, reasonOf(x))
+    const note = suggestionNote(x, reasonOf(x))
     if (await ot.insert({ member_id: me.id, day: x.day, starts_at: x.start.toISOString(), ends_at: x.end.toISOString(), note, kvarts_min: x.kvartsMin || 0 })) confirmSaved('Övertid tillagd')
   }
   const dismiss = async (x) => {
