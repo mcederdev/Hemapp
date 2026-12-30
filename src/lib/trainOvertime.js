@@ -61,5 +61,10 @@ export function autoLayovers(tours, tourKey) {
   return out
 }
 
-// Texten i Anteckning när ett förslag läggs till, t.ex. "Tåg 545 4 min sent · efter turslut · Orsak: Signalfel"
-export const suggestionNote = (x, label) => `Tåg ${x.train} ${x.delay} min sent · ${label}${x.reason ? ` · Orsak: ${x.reason}` : ''}`
+// Texten i Anteckning när ett förslag läggs till = motiveringen i IVU, t.ex. "Tåg 545 försenat 4 min, signalfel i Lund".
+// Ingen "efter turslut" o.d.: det framgår av kategorin som väljs i IVU (Magnus 2026-12-30).
+// reason = orsaken som Magnus bekräftat eller skrivit (Trafikverkets som förval).
+export const suggestionNote = (x, reason = x.reason) => {
+  const r = (reason || '').trim().replace(/[.\s]+$/, '')
+  return `Tåg ${x.train} försenat ${x.delay} min${r ? `, ${r[0].toLowerCase()}${r.slice(1)}` : ''}`
+}

@@ -79,9 +79,10 @@ describe('förslag i appen', async () => {
     const { suggestionNote } = await import('../src/lib/trainOvertime.js')
     const [x] = trainSuggestions(shiftTours([shift], regs, [{ ...late, reason: 'Signalfel' }]))
     expect(x.reason).toBe('Signalfel')
-    expect(suggestionNote(x, 'efter turslut')).toBe('Tåg 527 25 min sent · efter turslut · Orsak: Signalfel')
+    expect(suggestionNote(x)).toBe('Tåg 527 försenat 25 min, signalfel')
+    expect(suggestionNote(x, 'Spårhalka, godståg blockerade. ')).toBe('Tåg 527 försenat 25 min, spårhalka, godståg blockerade')
     const [y] = trainSuggestions(shiftTours([shift], regs, [late]))
-    expect(suggestionNote(y, 'efter turslut')).toBe('Tåg 527 25 min sent · efter turslut')
+    expect(suggestionNote(y)).toBe('Tåg 527 försenat 25 min')
   })
   it('överliggningens tider tas ur registret', () => {
     const lay = { key: 'b', title: 'M1L548', start: new Date(2026, 11, 11, 17, 26), end: new Date(2026, 11, 12, 12, 7) }
