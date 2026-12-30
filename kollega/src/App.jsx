@@ -135,7 +135,7 @@ function Calculator() {
 
       <footer className="muted small">
         <p>Schemat sparas bara i din telefon. Till servern skickas bara koden, vilka månader det gäller och tågnummer med datum, för att hämta turregistret och tågens verkliga tider.</p>
-        <p>Enligt Spåra SJ kollektivavtal: OB enligt § 10, övertid enligt § 7. Stäm av mot din lönespec.</p>
+        <p>Enligt Spåra SJ kollektivavtal: OB enligt § 10, övertid enligt § 7.</p>
       </footer>
     </main>
   )
