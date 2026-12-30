@@ -251,6 +251,16 @@ final class ExchangeTests: XCTestCase {
         XCTAssertNil(stop.exchangeText)
     }
 
+    func testDepartureNeverBeforeArrival() {
+        let now = Date()
+        var s = Demo.status(train: "1", scenario: .running, now: now)
+        s.next = Demo.stop("Lu", "Lund C", arr: now.addingTimeInterval(60), dep: now.addingTimeInterval(120), track: "1")
+        s.stops = [s.next!]; s.delayMinutes = 3
+        let m = StationLogic.moment(s, now: now)
+        XCTAssertEqual(m?.phase, .arriving)
+        XCTAssertEqual(m?.shownDeparture, m?.target)
+    }
+
     func testSide() throws {
         var stop = try JSON.decoder.decode(Stop.self, from: Data(#"{"signature":"X","name":"X","side":"H"}"#.utf8))
         XCTAssertEqual(stop.sideText, "Hö")

@@ -45,6 +45,11 @@ struct StationMoment: Equatable {
     var dwellMinutes: Int?       // planerat uppehåll
     var technical: Date?         // teknisk avgångstid, om den är senare
     var nextName: String?
+    /// Avgången som visas på väg in: aldrig före den beräknade ankomsten
+    var shownDeparture: Date? {
+        guard let t = stop.departure?.estimated ?? stop.departure?.planned else { return nil }
+        return max(t, target)
+    }
     var nextTime: Date?
 }
 

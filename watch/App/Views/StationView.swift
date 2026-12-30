@@ -110,10 +110,10 @@ struct StationView: View {
                     Text("Ank \(Display.time(moment.target))").font(.footnote.weight(.semibold)).foregroundStyle(late ? .red : .primary)
                     if let x = moment.stop.exchangeText {
                         // Ersätter raden "Uppehåll …", så att rutan inte blir högre
-                        if let d = moment.stop.departure?.planned { Text("Avg \(Display.time(d))").font(.footnote.weight(.semibold)) }
+                        if let d = moment.shownDeparture { Text("Avg \(Display.time(d))").font(.footnote.weight(.semibold)) }
                         exchange(x)
                     } else if let dwell = moment.dwellMinutes {
-                        Text("Avg \(Display.time(moment.stop.departure?.planned))").font(.footnote.weight(.semibold))
+                        Text("Avg \(Display.time(moment.shownDeparture))").font(.footnote.weight(.semibold))
                         if !slim { Text("Uppehåll \(dwell) min").font(.caption2).foregroundStyle(.secondary) }
                     } else {
                         Text("Du kliver av här").font(.caption2).foregroundStyle(.secondary)

@@ -95,10 +95,11 @@ enum Demo {
         switch scenario {
         case .running, .stale, .offline, .noTour, .done, .rast, .station: break
         case .disruption:
-            s.next = stop("Lu", "Lund C", arr: t(now, 1), dep: t(now, 2), track: "1")
+            // Lund 8 min bort: kortet med störningen syns (inte stationsvyn), och Hässleholm (+3) tas bort så att ordningen stämmer
+            s.next = stop("Lu", "Lund C", arr: t(now, 8), dep: t(now, 9), track: "1")
             s.next?.side = "H"
             s.next?.exchange = "boarding"
-            s.stops = [s.next!] + upcoming; s.passedStops = Array(s.passedStops?.prefix(1) ?? [])
+            s.stops = [s.next!] + upcoming.dropFirst(); s.passedStops = Array(s.passedStops?.prefix(1) ?? [])
             s.place = Place(kind: "left", signature: "M", name: "Malmö C", at: t(now, -2))
             s.reasons = []
             s.possibleReasons = [PossibleReason(code: "JDM01", text: "Fordonsfel", place: "M", at: t(now, -30), placeName: "Malmö C", own: true)]
