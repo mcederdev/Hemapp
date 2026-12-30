@@ -46,6 +46,8 @@ struct Stop: Codable, Hashable, Sendable {
         default: return nil
         }
     }
+    /// Tiden som visas: vid bara påstigning är det avgången som är annonserad, ankomsten är ungefärlig
+    var shownTime: StopTime? { exchange == "boarding" ? departure ?? arrival : arrival ?? departure }
     var isTrackChanged: Bool { trackChanged ?? false }
     var isCanceled: Bool { canceled ?? false }
 }
@@ -64,6 +66,26 @@ struct PossibleReason: Codable, Hashable, Sendable {
     var text: String
     var place: String?
     var at: Date?
+    var placeName: String? = nil
+    var own: Bool? = nil       // händelsen är kopplad till just det här tåget
+    var train: String? = nil   // händelsen är kopplad till ett annat tåg
+
+    var heading: String {
+        if own == true { return "Orsakat av det här tåget" }
+        if let train { return "Tåg \(train)" }
+        return "Möjlig orsak"
+    }
+}
+
+/// En pågående störning på den del av sträckan som är kvar
+struct Disruption: Codable, Hashable, Sendable {
+    var id: String
+    var major: Bool?           // Trafikverket har gått ut med ett meddelande
+    var title: String
+    var text: String?
+    var place: String
+    var eta: Date?             // när tåget når platsen
+    var until: Date?           // när den väntas vara över
 }
 
 struct TrainStatus: Codable, Hashable, Sendable {
@@ -88,12 +110,13 @@ struct TrainStatus: Codable, Hashable, Sendable {
     var reasons: [String]?
     var possibleReasons: [PossibleReason]?
     var fetchedAt: Date?
+    var disruptions: [Disruption]? = nil   // äldre server: saknas
     var passedStops: [Stop]? = nil   // uppehåll tåget redan har lämnat (äldre server: saknas)
 
     enum CodingKeys: String, CodingKey {
         case train, date, owner, origin, destination, startsAt, endsAt, state
         case place = "where"
-        case lastReport, speed, positionAt, here, next, stops, delayMinutes, partlyCanceled, beyondData, reasons, possibleReasons, fetchedAt, passedStops
+        case lastReport, speed, positionAt, here, next, stops, delayMinutes, partlyCanceled, beyondData, reasons, possibleReasons, fetchedAt, passedStops, disruptions
     }
 }
 

@@ -78,7 +78,13 @@ struct StatusBody: View {
             // Med nedräkning säger den redan att tåget är i tid, så raden med "I tid" behövs inte (kortet får plats)
             if countdown == nil { HStack(spacing: 6) {
                 DelayBadge(minutes: status.delayMinutes, state: status.state)
-                if let speed = Display.speed(status), !dimmed {
+                // En störning längre fram tar farthens plats, så att kortet inte blir högre. Allt om den står i detaljerna.
+                if let w = Display.warning(status) {
+                    Label(w.place, systemImage: "exclamationmark.triangle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.orange).lineLimit(1).minimumScaleFactor(0.6)
+                        .accessibilityLabel("Störning längre fram: \(w.title), \(w.place)")
+                } else if let speed = Display.speed(status), !dimmed {
                     Text(speed).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                 }
             } }

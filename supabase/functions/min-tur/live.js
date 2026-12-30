@@ -62,20 +62,28 @@ export function groupRuns(rows) {
 
 /**
  * Raderna där tåget stannar för resande. Vid ett uppehåll för bara påstigande (Lund norrut från Malmö) är bara avgången
- * annonserad, och för bara avstigande (Södertälje mot Stockholm) bara ankomsten. Den andra raden ligger då bland
- * driftplatserna (Advertised false) och tas med här, så att uppehållet får både ankomst och avgång.
+ * annonserad, och för bara avstigande (Södertälje mot Stockholm) bara ankomsten. Den andra raden kommer med
+ * Advertised false, men först när den är rapporterad (sett 2026-12-30). Innan dess läggs en ungefärlig ankomst till,
+ * en minut före avgången, så att uppehållet syns som nästa och får sin påminnelse.
  */
+const BOARDING_DWELL = MIN
 export function servedRows(all) {
   const rows = all.filter(advertised)
-  const extra = new Set()
+  const extra = new Set(), guessed = new Map()
   rows.forEach((r, i) => {
     const arr = isArrival(r), other = rows[arr ? i + 1 : i - 1]
     if (!other || (other.LocationSignature === r.LocationSignature && isArrival(other) !== arr)) return   // första, sista eller helt uppehåll
     const hit = all.find((x) => !advertised(x) && x.LocationSignature === r.LocationSignature && isArrival(x) !== arr
       && (arr ? plannedOf(x) >= plannedOf(r) : plannedOf(x) <= plannedOf(r)) && Math.abs(plannedOf(x) - plannedOf(r)) <= 60 * MIN)
     if (hit) extra.add(hit)
+    else if (!arr && !Number.isFinite(actualOf(r)) && other.LocationSignature !== r.LocationSignature) guessed.set(r, {
+      ...r, ActivityType: 'Ankomst', Advertised: false, approx: true, Deviation: undefined, TechnicalDateTime: undefined,
+      AdvertisedTimeAtLocation: iso(plannedOf(r) - BOARDING_DWELL),
+      EstimatedTimeAtLocation: Number.isFinite(estimatedOf(r)) ? iso(estimatedOf(r) - BOARDING_DWELL) : undefined
+    })
   })
-  return extra.size ? all.filter((r) => advertised(r) || extra.has(r)) : rows
+  if (!extra.size && !guessed.size) return rows
+  return all.filter((r) => advertised(r) || extra.has(r)).flatMap((r) => (guessed.has(r) ? [guessed.get(r), r] : [r]))
 }
 
 const lastActualIndex = (rows) => { let li = -1; rows.forEach((r, i) => { if (Number.isFinite(actualOf(r))) li = i }); return li }
@@ -205,9 +213,162 @@ export function possibleReasons(rows, li, next, delay, events, now, codeText) {
     const ref = hit === l.b ? l.to : l.from
     if (s > ref + 10 * MIN || en < ref - 30 * MIN) continue
     const id = e.EventId || `${e.ReasonCode}|${s}|${hit}`
-    if (!found.has(id)) found.set(id, { code: e.ReasonCode, text: codeText(e.ReasonCode), place: hit, at: iso(s), off: Math.abs(ref - s) })
+    if (!found.has(id)) found.set(id, { code: e.ReasonCode, text: codeText(e.ReasonCode), eventId: e.EventId || null, place: hit, at: iso(s), off: Math.abs(ref - s) })
   }
   return [...found.values()].sort((a, b) => a.off - b.off).map(({ off, ...x }) => x)
+}
+
+// ---- Störningar på vägen (OperativeEvent) ----
+const WORKS = '16'    // planerat banarbete: ingen nyhet för den som kör
+const OTHER = '62'    // "Annat (järnväg)" utan text säger ingenting
+const sectionSigs = (q) => [q?.FromLocation, q?.ViaLocation, q?.ToLocation, ...(q?.IntermediateLocation || [])].map((l) => l?.Signature).filter(Boolean)
+
+/**
+ * Alla driftplatser på vägen. Trafikverket lägger bara in dem när tåget har passerat, men de ligger kvar i två dygn,
+ * så de hämtas från samma tåg i går eller i förrgår, eller från ett annat tåg som kört mellan samma två uppehåll.
+ * stops: [{ sig, at, dep }] uppehållen i ordning (ankomst och avgång), pool: rader från tidigare körningar.
+ * → { route: [{ sig, min }], missing: [[från, till]] } där min är planerad tid i minuter på dygnet
+ */
+export function routeFrom(stops, pool) {
+  const runs = new Map()
+  for (const r of pool || []) {
+    const k = `${r.AdvertisedTrainIdent}|${day(r.ScheduledDepartureDateTime)}`
+    if (!runs.has(k)) runs.set(k, [])
+    runs.get(k).push(r)
+  }
+  const lists = [...runs.values()].map((l) => l.sort((a, b) => plannedOf(a) - plannedOf(b)))
+  const at = (ms) => ((Math.round(ms / MIN) % 1440) + 1440) % 1440
+  const route = stops.length ? [{ sig: stops[0].sig, min: at(stops[0].at) }] : []
+  const missing = []
+  for (let i = 1; i < stops.length; i++) {
+    const a = stops[i - 1], b = stops[i]
+    let best = null
+    for (const l of lists) {
+      const from = l.findLastIndex((r) => r.LocationSignature === a.sig)
+      const to = from < 0 ? -1 : l.findIndex((r, k) => k > from && r.LocationSignature === b.sig)
+      if (to < 0) continue
+      const between = l.slice(from + 1, to).filter((r) => !advertised(r))
+      const time = plannedOf(l[to]) - plannedOf(l[from])
+      if (between.length && (!best || time < best.time)) best = { time, start: plannedOf(l[from]), between }
+    }
+    if (!best) missing.push([a.sig, b.sig])
+    for (const r of best?.between || []) if (route.at(-1).sig !== r.LocationSignature) {
+      // Ett annat tåg kan gå fortare eller långsammare: tiden delas in efter hur långt det hade kommit
+      const part = best.time > 0 ? (plannedOf(r) - best.start) / best.time : 0
+      route.push({ sig: r.LocationSignature, min: at(a.dep + part * (b.at - a.dep)) })
+    }
+    route.push({ sig: b.sig, min: at(b.at) })
+  }
+  return { route, missing }
+}
+
+/** Uppehållen i en körning i ordning, till routeFrom */
+export function routeStops(run) {
+  const out = []
+  for (const r of servedRows(run.rows)) {
+    if (out.at(-1)?.sig === r.LocationSignature) out.at(-1).dep = plannedOf(r)
+    else out.push({ sig: r.LocationSignature, at: plannedOf(r), dep: plannedOf(r) })
+  }
+  return out
+}
+
+/** För varje sträcka som saknas: tåget (nummer och dag) som körde båda uppehållen i går och gick fortast */
+export function sisterTrains(missing, rows) {
+  const out = new Set()
+  const runs = new Map()
+  for (const r of rows || []) {
+    const k = `${r.AdvertisedTrainIdent}|${day(r.ScheduledDepartureDateTime)}`
+    if (!runs.has(k)) runs.set(k, {})
+    const run = runs.get(k), t = plannedOf(r)
+    if (!(run[r.LocationSignature] > t)) run[r.LocationSignature] = t
+  }
+  for (const [a, b] of missing) {
+    const best = [...runs].filter(([, s]) => s[b] > s[a]).sort(([, x], [, y]) => (x[b] - x[a]) - (y[b] - y[a]))[0]
+    if (best) out.add(best[0].split('|')[0])
+  }
+  return [...out]
+}
+
+/**
+ * Pågående störningar på den del av sträckan som är kvar, som tåget hinner fram till innan de väntas vara över.
+ * route: [{ sig, min }] alla driftplatser i ordning med planerad tid (minuter på dygnet). Trafikverket ger bara
+ * uppehållen i förväg, så utan route hittas bara störningar vid själva uppehållen.
+ * major = Trafikverket har gått ut med ett meddelande till resenärer. Bara de ger notis.
+ */
+export function disruptionsAhead(run, delay, ctx) {
+  const now = ctx.now ?? Date.now()
+  const name = (sig) => ctx.stations?.[sig]?.name || sig
+  const rows = servedRows(run.rows)
+  const ownRoute = []
+  for (const r of rows) if (ownRoute.at(-1)?.sig !== r.LocationSignature) ownRoute.push({ sig: r.LocationSignature, at: plannedOf(r) })
+  let route = ownRoute
+  if (ctx.route?.length) {
+    // Klockslagen blir riktiga tider genom att räknas från första uppehållet som finns i båda
+    const base = ownRoute.find((o) => ctx.route.some((p) => p.sig === o.sig))
+    const from = base && ctx.route.find((p) => p.sig === base.sig)
+    if (from) {
+      const start = ctx.route.indexOf(from)
+      let prev = from.min, t = base.at
+      route = ctx.route.slice(start).map((p) => { t += (((p.min - prev) % 1440) + 1440) % 1440 * MIN; prev = p.min; return { sig: p.sig, at: t } })
+    }
+  }
+  if (ctx.toSig) { const i = route.findLastIndex((p) => p.sig === ctx.toSig); if (i >= 0) route = route.slice(0, i + 1) }
+  const known = new Set(route.map((p) => p.sig))
+  const reported = run.rows.filter((r) => Number.isFinite(actualOf(r)))
+  const last = reported.filter((r) => known.has(r.LocationSignature)).sort((a, b) => actualOf(a) - actualOf(b)).at(-1)
+  const here = last ? route.findLastIndex((p) => p.sig === last.LocationSignature) : -1
+  if (reported.length && here < 0) return []   // tåget har lämnat min del av sträckan
+
+  const out = []
+  for (const e of ctx.operative || []) {
+    if (e.Deleted || e.EventState !== 1) continue
+    const type = String(e.EventType?.EventTypeCode ?? '')
+    if (type === WORKS) continue
+    const impact = (e.TrafficImpact || []).filter((i) => !i.Deleted).sort((a, b) => T(a.ModifiedDateTime) - T(b.ModifiedDateTime)).at(-1)
+    const msg = impact?.PublicMessage
+    const major = !!(msg?.Header || msg?.Description)
+    if (!major && (type === OTHER || !impact)) continue
+    const until = T(impact?.EndDateTime)
+    if (Number.isFinite(until) && until < now - (major ? 2 * 60 * MIN : 0)) continue
+    if (T(e.StartDateTime) > now) continue
+    let hit = null
+    for (const q of e.EventSection || []) {
+      const related = (e.RelatedEvent || []).map((x) => ctx.events?.find((r) => r.EventId === x.EventId)).filter(Boolean)
+      const sigs = new Set([...sectionSigs(q), ...related.flatMap((r) => (r.SelectedSection || []).flatMap(sectionSigs))])
+      const at = route.map((p, i) => ({ ...p, i })).filter((p) => sigs.has(p.sig))
+      if (at.length < (q.ToLocation?.Signature ? 2 : 1)) continue   // en sträcka: tåget måste köra på den, inte bara nudda änden
+      if (at.at(-1).i < here || (at.at(-1).i === here && at.length > 1)) continue   // redan förbi
+      const first = at.find((p) => p.i >= here) || at.at(-1)
+      if (!hit || first.at < hit.at) hit = first
+    }
+    if (!hit) continue
+    const eta = hit.at + Math.max(0, delay) * MIN
+    if (Number.isFinite(until) && eta > Math.max(until, now) + (major ? 30 * MIN : 0)) continue   // över innan tåget är där
+    const q = e.EventSection.find((s) => sectionSigs(s).includes(hit.sig)) || e.EventSection[0]
+    const ends = [q.FromLocation?.Signature, q.ToLocation?.Signature].filter(Boolean).map(name)
+    out.push({
+      id: e.OperativeEventId, major,
+      title: (msg?.Header || String(e.EventType?.Description || 'Störning').replace(/\s*\(.*$/, '')).trim(),
+      text: msg?.Description?.trim() || null,
+      place: ends.join('–'), eta: iso(eta), until: iso(until)
+    })
+  }
+  return out.sort((a, b) => Number(b.major) - Number(a.major) || T(a.eta) - T(b.eta)).slice(0, 5)
+}
+
+/**
+ * Vems fel är det? Trafikverkets händelser saknar tågnummer i det öppna API:et, men 1409.se har OTN för samma EventId.
+ * owners: { eventId: { otn, train } }. own = händelsen gäller det här tåget (säker orsak), train = ett annat tåg.
+ */
+export function nameCauses(status, run, owners) {
+  const mine = new Set(run.rows.map((r) => String(r.OperationalTrainNumber || '')).filter(Boolean))
+  mine.add(String(run.train))
+  const list = (status.possibleReasons || []).map((p) => {
+    const o = owners?.[p.eventId]
+    if (!o?.otn) return p
+    return mine.has(String(o.otn)) ? { ...p, own: true } : { ...p, train: String(o.train || o.otn) }
+  })
+  return { ...status, possibleReasons: list.sort((a, b) => Number(!!b.own) - Number(!!a.own)) }
 }
 
 /**
@@ -300,7 +461,9 @@ export function trainStatus(run, position, ctx) {
     // Tåget har lämnat sista stationen Trafikverket känner till (utlandet), så mer kommer inte
     beyondData: !rest.length && !!last && !isArrival(last) && state !== 'canceled',
     reasons,
-    possibleReasons: state === 'canceled' || state === 'arrived' ? [] : possibleReasons(rows, li, rest.find((r) => r.LocationSignature !== last?.LocationSignature) || rest[0], delay, ctx.events, now, codeText),
+    possibleReasons: state === 'canceled' || state === 'arrived' ? [] : possibleReasons(rows, li, rest.find((r) => r.LocationSignature !== last?.LocationSignature) || rest[0], delay, ctx.events, now, codeText)
+      .map((p) => ({ ...p, placeName: name(p.place) })),
+    disruptions: state === 'canceled' || state === 'arrived' ? [] : disruptionsAhead(run, delay, { ...ctx, now }),
     fetchedAt: iso(ctx.fetchedAt ?? now)
   }
 }

@@ -36,7 +36,9 @@ enum AlertPlan {
                let time = arr.estimated ?? arr.planned.map({ $0.addingTimeInterval(TimeInterval(s.delayMinutes * 60)) }) {
                 let fire = time.addingTimeInterval(-lead)
                 if fire > now.addingTimeInterval(5), fire < now.addingTimeInterval(12 * 3600) {
+                    // Bara påstigning: ankomsten är ungefärlig, så avgången står i texten
                     var body = "Ankomst \(Display.time(time))"
+                    if stop.exchange == "boarding", let dep = stop.departure?.planned { body = "Avgång \(Display.time(dep))" }
                     if let track = stop.track { body += stop.isTrackChanged ? " · nytt spår \(track)" : " · spår \(track)" }
                     if let x = stop.exchangeText { body += " · \(x.lowercased())" }
                     out.append(PlannedAlert(id: "local|\(s.train)|\(s.date)|\(stop.signature)", fireAt: fire,

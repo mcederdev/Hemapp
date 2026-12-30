@@ -252,6 +252,31 @@ final class ExchangeTests: XCTestCase {
     }
 }
 
+final class DisruptionTests: XCTestCase {
+    func testDecodesFromServer() throws {
+        let json = #"{"id":"O1","major":true,"title":"Signalfel","text":null,"place":"Alvesta","eta":"2026-12-28T13:28:00.000Z","until":null}"#
+        let d = try JSON.decoder.decode(Disruption.self, from: Data(json.utf8))
+        XCTAssertEqual(d.place, "Alvesta")
+        XCTAssertNil(d.until)
+    }
+
+    func testReasonHeading() throws {
+        func reason(_ extra: String) throws -> PossibleReason {
+            try JSON.decoder.decode(PossibleReason.self, from: Data(#"{"code":"JDM","text":"Fordonsfel"\#(extra)}"#.utf8))
+        }
+        XCTAssertEqual(try reason("").heading, "Möjlig orsak")
+        XCTAssertEqual(try reason(#","own":true"#).heading, "Orsakat av det här tåget")
+        XCTAssertEqual(try reason(#","train":"1073""#).heading, "Tåg 1073")
+    }
+
+    func testBoardingOnlyShowsDeparture() {
+        let s = Demo.status(train: "526", scenario: .disruption, now: .now)
+        XCTAssertEqual(Display.primary(s)?.time, s.next?.departure)
+        XCTAssertEqual(Display.warning(s)?.place, "Alvesta")
+        XCTAssertTrue(AlertPlan.plan(s).first?.body.hasPrefix("Avgång") == true)
+    }
+}
+
 // Serverns felsvar blir rätt fel i appen (401 visar kopplingen igen)
 final class APIClientTests: XCTestCase {
     func testErrorMapping() {

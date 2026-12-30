@@ -1,12 +1,13 @@
 // Del 3: vad servern ska pusha till klockan för ett tåg. Ren logik utan nätverk, testas i tests/min-tur-push.test.js.
 //
-// Tre sorters notiser:
+// Fyra sorters notiser:
 //  1. "Hässleholm C om 5 min · spår 3" före varje uppehåll, alltid när ankomsten är 5 min bort.
 //     Ankomsten räknas från passagen av en driftplats 4–8 min före uppehållet när tåget har passerat den
 //     (t.ex. Mellby 19:12 före Hässleholm 19:18: passagetid + 6 min), annars från Trafikverkets prognos
 //     eller tidtabell + försening.
 //  2. Nytt spår vid ett uppehåll som är kvar.
 //  3. Tåget har tappat mer än 5 minuter sedan förra förseningsnotisen (eller sedan servern först såg tåget).
+//  4. En större störning längre fram på sträckan som tåget hinner fram till (status.disruptions, major).
 // Varje notis har en nyckel så att den bara skickas en gång.
 
 import { servedRows } from './live.js'
@@ -83,13 +84,24 @@ export function pushAlerts(run, status, opts = {}) {
       if (!fire || left < 1 || left > 15) continue
       const dep = rows.find((r) => r.LocationSignature === arr.LocationSignature && !isArrival(r) && plannedOf(r) >= planned)
       const track = arr.TrackAtLocation || dep?.TrackAtLocation
+      const exchange = status.stops?.find((s) => s.signature === arr.LocationSignature)?.exchange
       alerts.push({
         key: `stop|${id}|${arr.LocationSignature}|${planned}`, kind: 'stop',
         title: `${name(arr.LocationSignature)} om ${left} min`,
         subtitle: [`Tåg ${run.train}`, track ? `spår ${track}` : null].filter(Boolean).join(' · '),
-        body: [`Ankomst ${hm(eta)}`, track ? `spår ${track}` : null, EXCHANGE[status.stops?.find((s) => s.signature === arr.LocationSignature)?.exchange]].filter(Boolean).join(' · ')
+        // Bara påstigning: ankomsten är ungefärlig, så avgången står i texten
+        body: [exchange === 'boarding' && dep ? `Avgång ${hm(plannedOf(dep))}` : `Ankomst ${hm(eta)}`, track ? `spår ${track}` : null, EXCHANGE[exchange]].filter(Boolean).join(' · ')
       })
     }
+  }
+
+  // Störning längre fram på min del av tåget. En gång per störning och tåg.
+  if (live) for (const d of status.disruptions || []) {
+    if (!d.major) continue
+    alerts.push({
+      key: `event|${id}|${d.id}`, kind: 'disruption', title: d.title, subtitle: `Tåg ${run.train} · ${d.place}`,
+      body: [`Tåg ${run.train} når ${d.place} ${hm(T(d.eta))}`, d.until ? `väntas klart ${hm(T(d.until))}` : null].filter(Boolean).join(' · ')
+    })
   }
 
   // 2. Nytt spår vid ett uppehåll som är kvar (också där jag stiger på)

@@ -4,7 +4,7 @@ import Foundation
 // Tiderna räknas från nu, så demot ser levande ut när som helst på dygnet.
 
 enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
-    case running, atStation, notDeparted, trackChange, canceled, rast, station, noTour, done, offline, stale
+    case running, atStation, notDeparted, trackChange, canceled, rast, station, disruption, noTour, done, offline, stale
 
     var id: String { rawValue }
     var label: String {
@@ -16,6 +16,7 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
         case .canceled: return "Inställt"
         case .rast: return "Rast"
         case .station: return "Stationsvyn, spelas upp"
+        case .disruption: return "Störning på vägen"
         case .noTour: return "Ingen tur i dag"
         case .done: return "Turen klar"
         case .offline: return "Inget nät"
@@ -91,6 +92,14 @@ enum Demo {
         s.passedStops = [gone("M", "Malmö C", arr: nil, dep: -40, late: 1, track: "2b"), gone("Lu", "Lund C", arr: -30, dep: -28, late: 2, track: "1")]
         switch scenario {
         case .running, .stale, .offline, .noTour, .done, .rast, .station: break
+        case .disruption:
+            s.next = stop("Lu", "Lund C", arr: t(now, 9), dep: t(now, 10), track: "1")
+            s.next?.exchange = "boarding"
+            s.stops = [s.next!] + upcoming; s.passedStops = Array(s.passedStops?.prefix(1) ?? [])
+            s.place = Place(kind: "left", signature: "M", name: "Malmö C", at: t(now, -2))
+            s.reasons = []
+            s.possibleReasons = [PossibleReason(code: "JDM01", text: "Fordonsfel", place: "M", at: t(now, -30), placeName: "Malmö C", own: true)]
+            s.disruptions = [Disruption(id: "demo", major: true, title: "Signalfel i Alvesta", text: "Påhittat: tågen går i låg fart förbi Alvesta.", place: "Alvesta", eta: t(now, 55), until: t(now, 90))]
         case .trackChange:
             s.next?.track = "4a"; s.next?.trackChanged = true
             s.stops?[0] = s.next!

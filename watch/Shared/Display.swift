@@ -43,6 +43,12 @@ enum Display {
         return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
     }
 
+    /// Klockslag i dag, annars datum och klockslag
+    static func dayTime(_ date: Date, now: Date = .now) -> String {
+        if Calendar.current.isDate(date, inSameDayAs: now) { return time(date) }
+        return "\(date.formatted(.dateTime.day().month(.abbreviated))) \(time(date))"
+    }
+
     static func timeWithSeconds(_ date: Date?) -> String {
         guard let date else { return "–" }
         return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
@@ -82,10 +88,10 @@ enum Display {
         case .atStation:
             if let here = s.here { return Primary(title: "Avgår härifrån", stop: here, time: here.departure) }
             guard let stop = s.next else { return nil }
-            return Primary(title: "Nästa uppehåll", stop: stop, time: stop.arrival)
+            return Primary(title: "Nästa uppehåll", stop: stop, time: stop.shownTime)
         case .running:
             guard let stop = s.next else { return nil }
-            return Primary(title: "Nästa uppehåll", stop: stop, time: stop.arrival ?? stop.departure)
+            return Primary(title: "Nästa uppehåll", stop: stop, time: stop.shownTime)
         case .arrived, .canceled, .unknown:
             return nil
         }
@@ -148,6 +154,9 @@ enum Display {
         guard let destination, !destination.isEmpty else { return train }
         return "\(train) → \(destination)"
     }
+
+    /// Störningen som visas på kortet: den större, annars den närmaste. Servern har redan sorterat.
+    static func warning(_ s: TrainStatus) -> Disruption? { s.disruptions?.first }
 
     static func speed(_ s: TrainStatus) -> String? {
         guard let v = s.speed, s.state == .running else { return nil }
