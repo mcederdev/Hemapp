@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Två sidor som man sveper mellan: Min tur och Annat tåg (med inställningar längst ner).
+// Tre sidor som man sveper mellan: Urtavla (svep åt höger), Min tur i mitten och Annat tåg (svep åt vänster, med inställningar längst ner).
 // Hämtar var 15:e sekund bara när appen är framme, och direkt när handleden lyfts (scenePhase blir active).
 struct RootView: View {
     @Environment(AppModel.self) private var model
@@ -11,6 +11,7 @@ struct RootView: View {
         Group {
             if model.canFetch {
                 TabView(selection: $model.page) {
+                    NavigationStack { FacePage() }.tag(AppModel.Page.layout)
                     NavigationStack { TourPage() }.tag(AppModel.Page.tour)
                     NavigationStack { OtherTrainPage() }.tag(AppModel.Page.other)
                 }

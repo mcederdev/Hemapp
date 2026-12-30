@@ -5,7 +5,8 @@ import Observation
 // Hämtar bara när appen är framme (se RootView). Senaste svaret sparas och visas direkt vid start.
 @MainActor @Observable
 final class AppModel {
-    enum Page: Hashable { case tour, other }
+    /// Layout (urtavla) till vänster, Min tur i mitten, Annat tåg till höger
+    enum Page: Hashable { case layout, tour, other }
 
     var tour: Tour?
     var other: TrainStatus?
@@ -18,6 +19,8 @@ final class AppModel {
     private var autoSelected: String?
 
     var follow: String? { didSet { UserDefaults.standard.set(follow, forKey: Store.Key.follow); other = nil; otherError = nil } }
+    /// Vald urtavla. Ordinarie är dagens design.
+    var face: WatchFace { didSet { UserDefaults.standard.set(face.rawValue, forKey: Store.Key.face) } }
     var recents: [String] { didSet { UserDefaults.standard.set(recents, forKey: Store.Key.recents) } }
     var demo: DemoScenario? { didSet { UserDefaults.standard.set(demo?.rawValue, forKey: Store.Key.demo); demoStart = .now; reset() } }
     private var demoStart = Date.now   // rast- och stationsdemot spelas upp från när det valdes
@@ -46,6 +49,7 @@ final class AppModel {
         let d = UserDefaults.standard
         follow = d.string(forKey: Store.Key.follow)
         recents = d.stringArray(forKey: Store.Key.recents) ?? []
+        face = d.string(forKey: Store.Key.face).flatMap(WatchFace.init(rawValue:)) ?? .standard
         demo = d.string(forKey: Store.Key.demo).flatMap(DemoScenario.init(rawValue:))
         stopAlerts = d.object(forKey: Store.Key.stopAlerts) as? Bool ?? true
         if demo == nil {

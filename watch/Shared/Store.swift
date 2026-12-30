@@ -23,5 +23,6 @@ enum Store {
         static let recents = "recentTrains"
         static let demo = "demoScenario"
         static let stopAlerts = "stopAlerts"
+        static let face = "watchFace"
     }
 }
