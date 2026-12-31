@@ -14,8 +14,16 @@ struct TourPage: View {
                 // Följt tåg: tåg och slutstation uppe bredvid klockan, där inget scrollar in under
                 if model.follow != nil, let s = model.other {
                     ToolbarItem(placement: .topBarLeading) { TrainPill(status: s) }
+                } else if model.follow == nil, let leg = selectedLeg {
+                    // Turens tåg: numret står på klockans rad, så att kortet börjar högst upp
+                    ToolbarItem(placement: .topBarLeading) { TrainPill(train: leg.train) }
                 }
             }
+    }
+
+    private var selectedLeg: Leg? {
+        guard let trains = model.tour?.trains, !trains.isEmpty else { return nil }
+        return trains.first { $0.id == model.selection } ?? model.tour?.current.flatMap { trains.indices.contains($0) ? trains[$0] : nil }
     }
 
     @ViewBuilder private var content: some View {
@@ -160,7 +168,8 @@ struct AheadView: View {
             // "om …" står uppe bredvid rubriken, där det finns plats. Nedersta raden dras in från klockans rundade hörn.
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
-                    Text("Slutstation").font(.caption2).foregroundStyle(.secondary)
+                    // Indraget, så att kronans sidprickar till vänster inte hamnar ovanpå texten
+                    Text("Slutstation").font(.caption2).foregroundStyle(.secondary).padding(.leading, 10)
                     Spacer(minLength: 2)
                     if f.eta > Date() {
                         Text("om \(Display.remaining(to: f.eta))").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)

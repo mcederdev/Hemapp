@@ -93,18 +93,13 @@ struct InstrumentTrip: View {
     var status: TrainStatus
     var target: FaceLogic.Target
     var now: Date
-    var showTitle = true
+    var showTitle = true      // i turen står tågnumret på klockans rad, då ryms en större mätare
 
     var body: some View {
         let m = FaceLogic.minutesLeft(to: target.time, now: now)
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                if showTitle { Text(status.train).font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(.orange) }
-                if Display.warning(status) != nil {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
-                        .accessibilityLabel("Störning längre fram")
-                }
-                Spacer(minLength: 0)
+            if showTitle {
+                HStack { Text(status.train).font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(.orange); Spacer(minLength: 0) }
             }
             DialStack(lit: FaceLogic.litTicks(m), title: target.stop.name, number: FaceLogic.bigNumber(m),
                       unit: target.stop.exchangeText ?? (target.isDeparture ? "min till avgång" : "minuter")) {
@@ -112,16 +107,23 @@ struct InstrumentTrip: View {
                     Text(d).font(.footnote.weight(.bold).monospacedDigit()).foregroundStyle(status.delayMinutes > 0 ? .red : .green)
                 }
             }
-            HStack {
+            // Spår och sida i hörnen nedanför ringen, där den inte når
+            .overlay(alignment: .bottomLeading) {
                 if let track = target.stop.track {
                     Text("\(target.stop.isTrackChanged ? "Nytt spår" : "Spår") \(track)")
                         .foregroundStyle(target.stop.isTrackChanged ? .orange : .primary)
+                        .font(.footnote.weight(.semibold)).lineLimit(2).frame(maxWidth: 52, alignment: .leading)
                 }
-                Spacer(minLength: 2)
-                if let side = target.stop.sideText { Text(side).fontWeight(.bold) }
             }
-            .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            .padding(.horizontal, 10)   // fri från klockans rundade hörn
+            .overlay(alignment: .bottomTrailing) {
+                if let side = target.stop.sideText { Text(side).font(.footnote.weight(.bold)) }
+            }
+            .overlay(alignment: .topLeading) {
+                if Display.warning(status) != nil {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
+                        .accessibilityLabel("Störning längre fram")
+                }
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(target.stop.name) om \(m) minuter, \(Display.delayText(status.delayMinutes))"
@@ -202,31 +204,31 @@ struct InstrumentBreak: View {
     var body: some View {
         let m = FaceLogic.minutesLeft(to: rest.leaveAt, now: now)
         let soon = BreakLogic.isSoon(rest, now: now)
-        VStack(spacing: 0) {
-            HStack {
-                Text(soon ? "Dags att gå" : (rest.kind == "disp" ? "Disp" : "Rast"))
-                    .font(.headline.weight(.bold)).foregroundStyle(.orange)
-                Spacer(minLength: 0)
+        DialStack(lit: FaceLogic.litTicks(m), title: "Gå \(Display.time(rest.leaveAt))",
+                  number: FaceLogic.bigNumber(m), unit: soon ? "Dags att gå" : (rest.kind == "disp" ? "min disp" : "min rast")) {
+            if let late = rest.lateMinutes, late > 0 {
+                Text("−\(late) min, sen").font(.caption2.weight(.semibold)).foregroundStyle(.red)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
-            DialStack(lit: FaceLogic.litTicks(m), title: "Gå \(Display.time(rest.leaveAt))",
-                      number: FaceLogic.bigNumber(m), unit: "minuter") {
-                if let late = rest.lateMinutes, late > 0 {
-                    Text("−\(late) min, sen").font(.caption2.weight(.semibold)).foregroundStyle(.red)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                }
-            }
-            HStack {
+        }
+        .foregroundStyle(soon ? .orange : .primary)
+        // Nästa tåg i hörnen nedanför ringen
+        .overlay(alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: -2) {
                 Text(rest.nextTrain).fontWeight(.bold).monospacedDigit()
                 Text(Display.time(leg.flatMap { BreakLogic.boarding($0).time } ?? rest.nextDep))
                     .foregroundStyle(.secondary).monospacedDigit()
-                Spacer(minLength: 2)
-                if let s = leg?.status {
-                    if s.state == .canceled { Text("Inställt").foregroundStyle(.red) }
-                    else { Text(Display.delayText(s.delayMinutes)).foregroundStyle(s.delayMinutes > 0 ? .red : .primary) }
-                }
             }
-            .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            .padding(.horizontal, 10)
+            .font(.footnote.weight(.semibold))
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let s = leg?.status {
+                Group {
+                    if s.state == .canceled { Text("Inställt").foregroundStyle(.red) }
+                    else { Text(FaceLogic.delayShort(s.delayMinutes) ?? "I tid").foregroundStyle(s.delayMinutes > 0 ? .red : .primary) }
+                }
+                .font(.footnote.weight(.semibold))
+            }
         }
         .accessibilityElement(children: .combine)
     }

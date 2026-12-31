@@ -21,11 +21,11 @@ struct NowCard: View {
             if let rest = BreakLogic.current(breaks, now: now) {
                 frame { FaceSceneView(face: face, scene: .rest(rest, breakLeg), now: now) }
             } else if leg.done != true, let s = leg.status, let m = StationLogic.moment(s, from: leg.fromSig, until: leg.toSig, now: now) {
-                frame { FaceSceneView(face: face, scene: .station(m, s), now: now) }
+                frame { FaceSceneView(face: face, scene: .station(m, s), now: now, showTitle: false) }
             } else if face != .standard, leg.done != true, !(tourDone && index == count - 1),
                       let s = leg.status, let t = FaceLogic.target(s) {
                 // Instrument och Avskalad under resan. Utan nästa uppehåll (framme, inställt) visas det ordinarie kortet.
-                frame { FaceSceneView(face: face, scene: .trip(s, t), now: now) }
+                frame { FaceSceneView(face: face, scene: .trip(s, t), now: now, showTitle: false) }
             } else {
                 frame { card }
             }
@@ -39,7 +39,7 @@ struct NowCard: View {
                     .font(.footnote.weight(.semibold)).foregroundStyle(.green)
             }
             if let s = leg.status {
-                StatusBody(status: s)
+                StatusBody(status: s, showTitle: false)   // tågnumret står uppe på klockans rad
                 // Tågets slutstation med beräknad ankomst, samma rad som för ett följt tåg
                 AheadView(status: s)
             } else {
@@ -200,11 +200,13 @@ struct CountdownView: View {
 
 /// Tåg och slutstation på en rad, liten och markerad
 struct TrainPill: View {
-    var status: TrainStatus
+    var train: String
+    init(status: TrainStatus) { train = status.train }
+    init(train: String) { self.train = train }
 
     var body: some View {
         // Bara tågnumret: slutstationen tog för mycket plats bredvid klockslaget
-        Text(status.train)
+        Text(train)
             .font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(.black)
             .lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 9).padding(.vertical, 2)
