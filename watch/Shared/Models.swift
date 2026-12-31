@@ -154,6 +154,7 @@ struct Leg: Codable, Hashable, Identifiable, Sendable {
     var status: TrainStatus?
     var error: String?
     var done: Bool? = nil     // jag är framme där min del slutar, även om tåget kör vidare
+    var carOrder: String? = nil   // vagnsordningen där jag kliver på, främsta först: "7-6-5-4-3-1"
 
     var id: String { "\(train)|\(date)" }
 }

@@ -50,6 +50,10 @@ struct TourPage: View {
                 }
                 .buttonStyle(.plain)
                 .tag(Optional(leg.id))
+                // Vagnsordningen på en egen sida under första tågets kort, bara innan det har gått
+                if CarOrder.showsFirstPage(leg, index: i) {
+                    CarOrderPage(leg: leg).tag(Optional("vagnar|\(leg.id)"))
+                }
             }
         }
         .tabViewStyle(.verticalPage)

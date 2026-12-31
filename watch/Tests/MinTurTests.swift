@@ -359,4 +359,23 @@ final class FaceTests: XCTestCase {
         XCTAssertEqual(FaceLogic.delayShort(4), "+4")
         XCTAssertNil(FaceLogic.delayShort(0))
     }
+
+    func testCarOrder() throws {
+        XCTAssertEqual(CarOrder.cars("7-6-5-4-3-1"), ["7", "6", "5", "4", "3", "1"])
+        XCTAssertEqual(CarOrder.cars("Lok-9-8"), ["Lok", "9", "8"])
+        XCTAssertEqual(CarOrder.cars(nil), [])
+        XCTAssertEqual(CarOrder.spoken("7-6-1"), "Vagnsordning, främst vagn 7, sedan 6, 1")
+        // Fältet avkodas från servern och saknas i äldre svar
+        let leg = try JSON.decoder.decode(Leg.self, from: Data(#"{"train":"538","date":"2026-12-31","carOrder":"7-6-5-4-3-1"}"#.utf8))
+        XCTAssertEqual(leg.carOrder, "7-6-5-4-3-1")
+        XCTAssertNil(try JSON.decoder.decode(Leg.self, from: Data(#"{"train":"538","date":"2026-12-31"}"#.utf8)).carOrder)
+        // Egen sida bara för första tåget innan det har gått
+        var s = try JSON.decoder.decode(TrainStatus.self, from: Data(ModelTests.real538.utf8))
+        s.state = .notDeparted
+        var first = leg; first.status = s
+        XCTAssertTrue(CarOrder.showsFirstPage(first, index: 0))
+        XCTAssertFalse(CarOrder.showsFirstPage(first, index: 1))
+        first.status?.state = .running
+        XCTAssertFalse(CarOrder.showsFirstPage(first, index: 0))
+    }
 }

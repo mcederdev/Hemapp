@@ -1,7 +1,7 @@
 // Tåginfo för klockan (supabase/functions/min-tur). Allt här använder PÅHITTADE svar från Trafikverket,
 // byggda efter datamodellen. Inget är provat mot riktig data i de här testerna.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses, platformSide } from '../supabase/functions/min-tur/live.js'
+import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, carOrder, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses, platformSide } from '../supabase/functions/min-tur/live.js'
 
 const stations = {
   M: { name: 'Malmö C', lon: 13.0007, lat: 55.6096 },
@@ -613,5 +613,19 @@ describe('avstigningssida', () => {
     const go = (track) => trainStatus(pickRun(groupRuns(run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Hm': { TrackAtLocation: track } }))), null, { stations, codes, sides, now: now('2026-12-28', '07:12') })
     expect(go('3').stops.find((x) => x.signature === 'Hm').side).toBe('V')
     expect(go('5').stops.find((x) => x.signature === 'Hm').side).toBeUndefined()
+  })
+})
+
+describe('carOrder', () => {
+  const row = (d, code = 'TNA001') => ({ TrainComposition: [{ Code: 'TNA022', Description: 'Långt tåg.' }, { Code: code, Description: d }] })
+  it('plockar vagnsordningen, främsta vagnen först', () => {
+    expect(carOrder(row('Vagnsordning 7-6-5-4-3-1'))).toBe('7-6-5-4-3-1')
+    expect(carOrder(row('Vagnsordning Lok-9-8-7-6-5-4-3-2'))).toBe('Lok-9-8-7-6-5-4-3-2')
+    expect(carOrder(row('Vagnsordning Lok,15,14,Krog,11,10'))).toBe('Lok-15-14-Krog-11-10')
+  })
+  it('ger null utan vagnsordning', () => {
+    expect(carOrder(null)).toBe(null)
+    expect(carOrder({})).toBe(null)
+    expect(carOrder(row('Bakre delen går till Hyllie.', 'TNA028'))).toBe(null)
   })
 })
