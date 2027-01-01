@@ -82,6 +82,7 @@ enum AlertPlan {
                     if stop.exchange == "boarding", let dep = stop.departure?.planned { body = "Avgång \(Display.time(dep))" }
                     if let track = stop.track { body += stop.isTrackChanged ? " · nytt spår \(track)" : " · spår \(track)" }
                     if let x = stop.exchangeText { body += " · \(x.lowercased())" }
+                    if stop.isShortPlatform, let p = stop.platform { body += " · kort plattform \(p.length) m" }
                     out.append(PlannedAlert(id: id, fireAt: fire,
                                             title: title(stop.name, time, at: fire), body: body, eta: time, name: stop.name))
                 }

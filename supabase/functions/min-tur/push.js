@@ -124,7 +124,9 @@ export function pushAlerts(run, status, opts = {}) {
       if (!fire || left < 1 || left > 15) continue
       const dep = rows.find((r) => r.LocationSignature === arr.LocationSignature && !isArrival(r) && plannedOf(r) >= planned)
       const track = arr.TrackAtLocation || dep?.TrackAtLocation
-      const exchange = status.stops?.find((s) => s.signature === arr.LocationSignature)?.exchange
+      const stop = status.stops?.find((s) => s.signature === arr.LocationSignature)
+      const exchange = stop?.exchange
+      const short = stop?.platform?.short ? `kort plattform ${stop.platform.length} m` : null
       alerts.push({
         key: stopKey(run, arr), kind: 'stop',
         // Sparas med notisen, så att det går att se efteråt varför den kom när den kom
@@ -132,7 +134,7 @@ export function pushAlerts(run, status, opts = {}) {
         title: `${name(arr.LocationSignature)} om ${left} min`,
         subtitle: [`Tåg ${run.train}`, track ? `spår ${track}` : null].filter(Boolean).join(' · '),
         // Bara påstigning: ankomsten är ungefärlig, så avgången står i texten
-        body: [exchange === 'boarding' && dep ? `Avgång ${hm(plannedOf(dep))}` : `Ankomst ${hm(eta)}`, track ? `spår ${track}` : null, EXCHANGE[exchange]].filter(Boolean).join(' · ')
+        body: [exchange === 'boarding' && dep ? `Avgång ${hm(plannedOf(dep))}` : `Ankomst ${hm(eta)}`, track ? `spår ${track}` : null, EXCHANGE[exchange], short].filter(Boolean).join(' · ')
       })
     }
   }

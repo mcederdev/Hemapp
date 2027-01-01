@@ -77,8 +77,8 @@ struct StatusBody: View {
                         .labelStyle(.titleAndIcon)
                         .font(.footnote.weight(.semibold)).foregroundStyle(.orange).lineLimit(1).minimumScaleFactor(0.6)
                         .accessibilityLabel("Störning längre fram: \(w.title), \(w.place)")
-                } else if let speed = Display.speed(status), !dimmed {
-                    Text(speed).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                } else {
+                    SpeedSlot(speed: dimmed ? nil : Display.speed(status), warning: Display.platformWarning(status))
                 }
             } }
             if let c = countdown {
@@ -111,6 +111,10 @@ struct PrimaryBox: View {
                 Text(primary.stop.name).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
                 TimesView(time: primary.time, small: true)
                 if let x = primary.stop.exchangeText { Text(x).font(.caption2).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7) }
+                // Kort plattform står på farthens plats (SpeedSlot); här bara när tåglängden saknas
+                if !primary.stop.isShortPlatform, let u = primary.stop.platformUnknownText {
+                    Text(u).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
             .layoutPriority(1)   // station och tider går före spårrubriken på små klockor
             Spacer(minLength: 2)
@@ -131,6 +135,55 @@ struct PrimaryBox: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Farten, och varningen för kort plattform högerställd och röd. Finns båda turas de om var tredje sekund.
+struct SpeedSlot: View {
+    var speed: String?
+    var warning: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if warning == nil {
+            if let speed { Text(speed).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+        } else {
+            TimelineView(.periodic(from: .now, by: 3)) { ctx in
+                let tick = Int(ctx.date.timeIntervalSinceReferenceDate / 3)
+                if let slot = Display.speedSlot(speed: speed, warning: warning, tick: tick) {
+                    HStack(spacing: 0) {
+                        if slot.isWarning { Spacer(minLength: 2) }
+                        Group {
+                            if slot.isWarning {
+                                Label(slot.text, systemImage: "exclamationmark.triangle.fill")
+                                    .font(.footnote.weight(.bold)).foregroundStyle(.red)
+                            } else {
+                                Text(slot.text).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                        }
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .id(slot.text)
+                        // Den gamla texten försvinner direkt och den nya tonar in, så att farten och varningen aldrig syns ovanpå varandra
+                        .transition(reduceMotion ? .identity : .asymmetric(insertion: .opacity, removal: .identity))
+                    }
+                    // Sidans prickar uppe till höger får inte täcka varningens sista tecken
+                    .padding(.trailing, slot.isWarning ? 14 : 0)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: slot.text)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([speed, warning.map { "Varning: \($0) plattform" }].compactMap { $0 }.joined(separator: ", "))
+        }
+    }
+}
+
+/// Varning: tåget är längre än plattformen. Orange med triangel, inte bara färg.
+struct ShortPlatformTag: View {
+    var text: String
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+            .lineLimit(1).minimumScaleFactor(0.6)
     }
 }
 

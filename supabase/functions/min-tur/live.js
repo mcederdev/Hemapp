@@ -395,6 +395,73 @@ export function platformSide(sides, sig, track, path) {
   return before[0]
 }
 
+// ---- Plattformens längd ----
+/**
+ * Nyttjandelängden i meter för tåg som kommer till stationen, eller null när den inte är känd.
+ * lengths: { station: { spår: meter | { granne: meter } } } från SJ:s register (TrAppen, Trafikplatser → Plattformar).
+ * Längden kan bero på varifrån tåget kommer: då gäller den närmaste kända grannen före stationen i path.
+ * Listan ligger i databasen (app_secrets, platform_lengths) och inte i repot.
+ */
+export function platformLength(lengths, sig, track, path) {
+  const table = lengths?.[sig]
+  const t = String(track || '').trim().toLowerCase()
+  if (!table || !t) return null
+  const key = Object.keys(table).find((k) => k.toLowerCase() === t)
+  const hit = key == null ? null : table[key]
+  if (typeof hit === 'number') return hit > 0 ? hit : null
+  if (!hit || typeof hit !== 'object') return null
+  const at = path.indexOf(sig)
+  if (at < 0) return null
+  for (let i = at - 1; i >= 0; i--) if (Number(hit[path[i]]) > 0) return Number(hit[path[i]])
+  return null
+}
+
+// X2000 (SJ X2): motorvagn 17,255 m, manövervagn 22,255 m, mellanvagn 24,95 m (7 fordon = 164,26 m).
+const X2 = { power: 17.255, cab: 22.255, middle: 24.95 }
+
+/**
+ * Tågets längd i meter från vagnsordningen ("7-6-5-4-3-1"), eller null när den inte går att veta.
+ * Bara X2 känns igen: vagnarna heter 1 och 3–7 (ingen vagn 2), och ett andra sätt har tiotal (11, 13–17).
+ * Varje sätt = motorvagn + manövervagn + mellanvagnar. Allt annat (lok, andra tågtyper) ger null,
+ * och då varnar appen inte.
+ */
+export function trainLength(order) {
+  if (!order) return null
+  const parts = String(order).split('-')
+  if (!parts.length || parts.some((p) => !/^\d+$/.test(p))) return null
+  const units = new Map()
+  for (const p of parts.map(Number)) {
+    const u = Math.floor(p / 10), car = p % 10
+    if (car === 2 || car === 0 || car > 7) return null
+    const set = units.get(u) || new Set()
+    if (set.has(car)) return null
+    units.set(u, set.add(car))
+  }
+  let m = 0
+  for (const cars of units.values()) {
+    if (cars.size < 5 || !cars.has(1) || !cars.has(3)) return null
+    m += X2.power + X2.cab + (cars.size - 1) * X2.middle
+  }
+  return Math.round(m)
+}
+
+/**
+ * Plattformen vid varje uppehåll: { length, train, short }. train = tågets längd (null = okänd),
+ * short = true bara när båda är kända och tåget är längre. Vagnsordningen tas från uppehållets egen avgång,
+ * annars den senaste före (ankomst vid slutstationen).
+ */
+export function addPlatforms(stops, lengths, path) {
+  let order = null
+  for (const s of stops) {
+    const own = s.rows.map((r) => carOrder(r)).find(Boolean)
+    const length = platformLength(lengths, s.signature, s.track, path)
+    const train = trainLength(own || order)
+    if (own) order = own
+    if (length) s.platform = { length, train, short: train != null && train > length }
+  }
+  return stops
+}
+
 /**
  * Hela svaret för ett tåg.
  * ctx = { stations: { SIG: { name, lon, lat } }, codes: { KOD: text }, events: RailwayEvent[], now: ms }
@@ -408,6 +475,7 @@ export function trainStatus(run, position, ctx) {
   const stops = stopsOf(rows, name)
   const path = ctx.route?.length ? ctx.route.map((p) => p.sig) : stops.map((s) => s.signature)
   for (const s of stops) { const side = platformSide(ctx.sides, s.signature, s.track, path); if (side) s.side = side }
+  addPlatforms(stops, ctx.lengths, path)
   const li = lastActualIndex(rows)
   const last = li >= 0 ? rows[li] : null
   const rest = rows.slice(li + 1).filter((r) => !r.Canceled)

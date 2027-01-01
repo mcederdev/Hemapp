@@ -4,7 +4,7 @@ import Foundation
 // Tiderna räknas från nu, så demot ser levande ut när som helst på dygnet.
 
 enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
-    case running, atStation, notDeparted, trackChange, canceled, rast, station, disruption, noTour, done, offline, stale
+    case running, atStation, notDeparted, trackChange, canceled, rast, station, disruption, shortPlatform, noTour, done, offline, stale
 
     var id: String { rawValue }
     var label: String {
@@ -17,6 +17,7 @@ enum DemoScenario: String, CaseIterable, Identifiable, Sendable {
         case .rast: return "Rast"
         case .station: return "Stationsvyn, spelas upp"
         case .disruption: return "Störning på vägen"
+        case .shortPlatform: return "Kort plattform"
         case .noTour: return "Ingen tur i dag"
         case .done: return "Turen klar"
         case .offline: return "Inget nät"
@@ -104,6 +105,14 @@ enum Demo {
             s.reasons = []
             s.possibleReasons = [PossibleReason(code: "JDM01", text: "Fordonsfel", place: "M", at: t(now, -30), placeName: "Malmö C", own: true)]
             s.disruptions = [Disruption(id: "demo", major: true, title: "Signalfel i Alvesta", text: "Påhittat: tågen går i låg fart förbi Alvesta.", place: "Alvesta", eta: t(now, 55), until: t(now, 90))]
+        case .shortPlatform:
+            // Dubbelt X2 (329 m) mot Höör spår 3 (177 m), 12 min bort: farten och varningen turas om
+            var hoor = stop("Hö", "Höör", arr: t(now, 12), dep: t(now, 13), track: "3")
+            hoor.side = "H"
+            hoor.platform = PlatformInfo(length: 177, train: 329, short: true)
+            s.next = hoor
+            s.stops = [hoor] + upcoming
+            s.delayMinutes = 0; s.reasons = []; s.possibleReasons = []
         case .trackChange:
             s.next?.track = "4a"; s.next?.trackChanged = true
             s.stops?[0] = s.next!

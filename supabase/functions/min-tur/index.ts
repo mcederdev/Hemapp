@@ -85,7 +85,7 @@ async function ask(key: string, queries: string) {
 }
 const pick = (res: any[], k: string) => res.flatMap((x) => x?.[k] || [])
 
-let statics: { at: number, stations: Record<string, { name: string, lon: number | null, lat: number | null }>, codes: Record<string, string>, sides: Record<string, any> } | null = null
+let statics: { at: number, stations: Record<string, { name: string, lon: number | null, lat: number | null }>, codes: Record<string, string>, sides: Record<string, any>, lengths: Record<string, any> } | null = null
 async function loadStatic(key: string) {
   if (statics && Date.now() - statics.at < STATIC_TTL) return statics
   const res = await ask(key,
@@ -104,7 +104,13 @@ async function loadStatic(key: string) {
     const { data } = await db.from('app_secrets').select('value').eq('name', 'platform_sides').maybeSingle()
     if (data?.value) sides = JSON.parse(data.value)
   } catch (e) { console.error('min-tur sidor', (e as Error)?.message) }
-  statics = { at: Date.now(), stations, codes, sides }
+  // Plattformarnas nyttjandelängd (SJ:s register). Saknas listan varnar appen inte för kort plattform.
+  let lengths = {}
+  try {
+    const { data } = await db.from('app_secrets').select('value').eq('name', 'platform_lengths').maybeSingle()
+    if (data?.value) lengths = JSON.parse(data.value)
+  } catch (e) { console.error('min-tur längder', (e as Error)?.message) }
+  statics = { at: Date.now(), stations, codes, sides, lengths }
   return statics
 }
 
