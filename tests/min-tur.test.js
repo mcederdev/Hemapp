@@ -672,6 +672,7 @@ describe('kort plattform', () => {
     expect(trainLength('7-6-5-4-3-1-17-16-15-14-13-11')).toBe(329)
     expect(trainLength('Lok-9-8-7-6-5-4-3-2')).toBeNull()
     expect(trainLength('4-3-2-1')).toBe(105)          // X55, tåg 491
+    expect(trainLength('7-6-5-4-3-2-1')).toBe(189)    // X2 med vagn 2, tåg 548
     expect(trainLength('1-2-3-4')).toBe(105)
     expect(trainLength('4-3-2-1-14-13-12-11')).toBe(210)
     expect(trainLength('3-2-1')).toBeNull()
