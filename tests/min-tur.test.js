@@ -111,6 +111,27 @@ describe('läge för ett tåg', () => {
     expect(s.reasons).toEqual([])
   })
 
+  it('spår "X" på inställd avgång: ankomstens spår gäller (539 i Malmö, 2027-01-01)', () => {
+    const rows = run526('2026-12-28', {
+      'Ankomst|Lp': { TrackAtLocation: '6' },
+      'Avgang|Lp': { TrackAtLocation: 'X', Canceled: true },
+      'Ankomst|Cst': { TrackAtLocation: 'X', Canceled: true }
+    })
+    const s = status(rows, now('2026-12-28', '06:55'))
+    expect(s.stops.find((x) => x.signature === 'Lp').track).toBe('6')
+    expect(s.stops.find((x) => x.signature === 'Cst').track).toBeNull()
+  })
+
+  it('spår "X" visas aldrig, inte heller när det är det enda spåret', () => {
+    const rows = run526('2026-12-28', { 'Avgang|M': { TrackAtLocation: 'x' } })
+    expect(status(rows, now('2026-12-28', '06:50')).next.track).toBeNull()
+  })
+
+  it('avgångens spår gäller fortfarande när avgången går som vanligt', () => {
+    const rows = run526('2026-12-28', { 'Ankomst|Lu': { TrackAtLocation: '2' }, 'Avgang|Lu': { TrackAtLocation: '1' } })
+    expect(status(rows, now('2026-12-28', '06:55')).stops.find((x) => x.signature === 'Lu').track).toBe('1')
+  })
+
   it('annonserad orsak: Fordonsfel är en orsak', () => {
     const rows = run526('2026-12-28', {
       'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:20') },
