@@ -163,8 +163,11 @@ struct SpeedSlot: View {
                         }
                         .lineLimit(1).minimumScaleFactor(0.6)
                         .id(slot.text)
-                        .transition(reduceMotion ? .identity : .opacity)
+                        // Den gamla texten försvinner direkt och den nya tonar in, så att farten och varningen aldrig syns ovanpå varandra
+                        .transition(reduceMotion ? .identity : .asymmetric(insertion: .opacity, removal: .identity))
                     }
+                    // Sidans prickar uppe till höger får inte täcka varningens sista tecken
+                    .padding(.trailing, slot.isWarning ? 14 : 0)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: slot.text)
                 }
             }
