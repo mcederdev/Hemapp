@@ -50,6 +50,8 @@ struct StationView: View {
             }
             Spacer(minLength: 2)
             box(slim: slim)
+            // Kort plattform: viktigt på väg in, så att tåget stannar rätt
+            if !isDeparture, let w = moment.stop.shortPlatformText { ShortPlatformTag(text: w).padding(.horizontal, 10) }
             if showNext, isDeparture, let name = moment.nextName {
                 Text("Sedan \(name) \(Display.time(moment.nextTime))")
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)

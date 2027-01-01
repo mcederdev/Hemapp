@@ -122,10 +122,12 @@ struct InstrumentTrip: View {
             }
             .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 10)   // fri från klockans rundade hörn
+            if let w = target.stop.shortPlatformText { ShortPlatformTag(text: w).padding(.horizontal, 10) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(target.stop.name) om \(m) minuter, \(Display.delayText(status.delayMinutes))"
-                            + (target.stop.track.map { ", spår \($0)" } ?? "") + target.stop.sideLabel)
+                            + (target.stop.track.map { ", spår \($0)" } ?? "") + target.stop.sideLabel
+                            + (target.stop.shortPlatformText.map { ", \($0)" } ?? ""))
     }
 }
 
@@ -148,7 +150,8 @@ struct InstrumentStation: View {
                 .accessibilityLabel(FaceLogic.sideWord(side).map { "Dörrar \($0)" } ?? "Sida okänd")
             VStack(alignment: .leading, spacing: 2) {
                 Text(moment.stop.name).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                Text(caption).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                if let w = moment.stop.shortPlatformText { ShortPlatformTag(text: w) }
+                else { Text(caption).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                 counter.layoutPriority(1)
                 Divider()
                 HStack(alignment: .top) {
@@ -303,6 +306,7 @@ struct MinimalStation: View {
                         .foregroundStyle(moment.stop.isTrackChanged ? .orange : .secondary)
                 }
             }
+            if let w = moment.stop.shortPlatformText { ShortPlatformTag(text: w) }
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 6)

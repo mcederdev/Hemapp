@@ -34,6 +34,13 @@ struct StopReminder: Codable, Hashable, Sendable {
     var eta: Date
 }
 
+/// Plattformens nyttjandelängd (SJ:s register) och tågets längd från vagnsordningen. train nil = okänd.
+struct PlatformInfo: Codable, Hashable, Sendable {
+    var length: Int
+    var train: Int?
+    var short: Bool?
+}
+
 struct Stop: Codable, Hashable, Sendable {
     var signature: String
     var name: String
@@ -47,6 +54,20 @@ struct Stop: Codable, Hashable, Sendable {
 
     var reminder: StopReminder? = nil
     var side: String? = nil       // plattformens sida i färdriktningen: H, V eller B (båda)
+    var platform: PlatformInfo? = nil
+
+    /// Tåget är längre än plattformen (bara när båda längderna är kända)
+    var isShortPlatform: Bool { platform?.short == true }
+    /// Varningen: "Kort plattform 177 m · tåg 328 m"
+    var shortPlatformText: String? {
+        guard let p = platform, p.short == true, let t = p.train else { return nil }
+        return "Kort plattform \(p.length) m · tåg \(t) m"
+    }
+    /// Plattformens längd när tågets längd inte är känd: då varnar appen inte, utan visar att den saknas
+    var platformUnknownText: String? {
+        guard let p = platform, p.train == nil else { return nil }
+        return "Plattform \(p.length) m · tåglängd okänd"
+    }
 
     var sideText: String? {
         switch side {

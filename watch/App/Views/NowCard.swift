@@ -124,6 +124,10 @@ struct PrimaryBox: View {
                 Text(primary.stop.name).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
                 TimesView(time: primary.time, small: true)
                 if let x = primary.stop.exchangeText { Text(x).font(.caption2).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7) }
+                if let w = primary.stop.shortPlatformText { ShortPlatformTag(text: w) }
+                else if let u = primary.stop.platformUnknownText {
+                    Text(u).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                }
             }
             .layoutPriority(1)   // station och tider går före spårrubriken på små klockor
             Spacer(minLength: 2)
@@ -144,6 +148,16 @@ struct PrimaryBox: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Varning: tåget är längre än plattformen. Orange med triangel, inte bara färg.
+struct ShortPlatformTag: View {
+    var text: String
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+            .lineLimit(1).minimumScaleFactor(0.6)
     }
 }
 

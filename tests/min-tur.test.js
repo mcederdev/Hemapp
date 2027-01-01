@@ -1,7 +1,7 @@
 // Tåginfo för klockan (supabase/functions/min-tur). Allt här använder PÅHITTADE svar från Trafikverket,
 // byggda efter datamodellen. Inget är provat mot riktig data i de här testerna.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, carOrder, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses, platformSide } from '../supabase/functions/min-tur/live.js'
+import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, carOrder, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses, platformSide, platformLength, trainLength } from '../supabase/functions/min-tur/live.js'
 
 const stations = {
   M: { name: 'Malmö C', lon: 13.0007, lat: 55.6096 },
@@ -628,6 +628,41 @@ describe('avstigningssida', () => {
     const go = (track) => trainStatus(pickRun(groupRuns(run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Hm': { TrackAtLocation: track } }))), null, { stations, codes, sides, now: now('2026-12-28', '07:12') })
     expect(go('3').stops.find((x) => x.signature === 'Hm').side).toBe('V')
     expect(go('5').stops.find((x) => x.signature === 'Hm').side).toBeUndefined()
+  })
+})
+
+// Påhittade längder. SJ:s riktiga register ligger bara i databasen.
+describe('kort plattform', () => {
+  const lengths = { X: { 1: 312, '3a': 150, 2: { A: 280, B: 357 } }, Hm: { 3: 120 }, Lp: { 1: 0 } }
+  it('plattformens längd efter spår och varifrån tåget kommer', () => {
+    expect(platformLength(lengths, 'X', '1', ['A', 'X'])).toBe(312)
+    expect(platformLength(lengths, 'X', '3A', ['A', 'X'])).toBe(150)
+    expect(platformLength(lengths, 'X', '2', ['A', 'Q', 'X', 'B'])).toBe(280)
+    expect(platformLength(lengths, 'X', '2', ['B', 'X', 'A'])).toBe(357)
+    expect(platformLength(lengths, 'X', '2', ['Q', 'X', 'A'])).toBeNull()
+    expect(platformLength(lengths, 'X', '9', ['A', 'X'])).toBeNull()
+    expect(platformLength(lengths, 'Lp', '1', ['A', 'Lp'])).toBeNull()
+    expect(platformLength(undefined, 'X', '1', ['A', 'X'])).toBeNull()
+  })
+  it('X2-tågets längd från vagnsordningen, annars okänd', () => {
+    expect(trainLength('7-6-5-4-3-1')).toBe(164)
+    expect(trainLength('1-3-4-5-6-7')).toBe(164)
+    expect(trainLength('6-5-4-3-1')).toBe(139)
+    expect(trainLength('7-6-5-4-3-1-17-16-15-14-13-11')).toBe(329)
+    expect(trainLength('Lok-9-8-7-6-5-4-3-2')).toBeNull()
+    expect(trainLength('1-2-3-4')).toBeNull()
+    expect(trainLength('7-6-5')).toBeNull()
+    expect(trainLength(null)).toBeNull()
+  })
+  it('varnar bara när tåget är längre och båda längderna är kända', () => {
+    const comp = { TrainComposition: [{ Code: 'TNA001', Description: 'Vagnsordning 7-6-5-4-3-1-17-16-15-14-13-11' }] }
+    const go = (extra) => trainStatus(pickRun(groupRuns(run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Hm': { TrackAtLocation: '3' }, 'Ankomst|Cst': { TrackAtLocation: '9' }, ...extra }))), null, { stations, codes, lengths: { ...lengths, Cst: { 9: 400 } }, now: now('2026-12-28', '07:12') })
+    const long = go({ 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08'), ...comp } })
+    expect(long.stops.find((x) => x.signature === 'Hm').platform).toEqual({ length: 120, train: 329, short: true })
+    expect(long.stops.find((x) => x.signature === 'Cst').platform).toEqual({ length: 400, train: 329, short: false })
+    expect(long.stops.find((x) => x.signature === 'Lu').platform).toBeUndefined()
+    const unknown = go({})
+    expect(unknown.stops.find((x) => x.signature === 'Hm').platform).toEqual({ length: 120, train: null, short: false })
   })
 })
 

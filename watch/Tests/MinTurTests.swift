@@ -299,6 +299,20 @@ final class ExchangeTests: XCTestCase {
         stop.side = nil
         XCTAssertNil(stop.sideText)
     }
+
+    func testShortPlatform() throws {
+        var stop = try JSON.decoder.decode(Stop.self, from: Data(#"{"signature":"Hö","name":"Höör","platform":{"length":177,"train":328,"short":true}}"#.utf8))
+        XCTAssertTrue(stop.isShortPlatform)
+        XCTAssertEqual(stop.shortPlatformText, "Kort plattform 177 m · tåg 328 m")
+        XCTAssertNil(stop.platformUnknownText)
+        stop.platform = PlatformInfo(length: 312, train: nil, short: false)
+        XCTAssertFalse(stop.isShortPlatform)
+        XCTAssertNil(stop.shortPlatformText)
+        XCTAssertEqual(stop.platformUnknownText, "Plattform 312 m · tåglängd okänd")
+        stop.platform = nil
+        XCTAssertNil(stop.shortPlatformText)
+        XCTAssertNil(stop.platformUnknownText)
+    }
 }
 
 final class DisruptionTests: XCTestCase {
