@@ -1,7 +1,7 @@
 // Tåginfo för klockan (supabase/functions/min-tur). Allt här använder PÅHITTADE svar från Trafikverket,
 // byggda efter datamodellen. Inget är provat mot riktig data i de här testerna.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses, platformSide } from '../supabase/functions/min-tur/live.js'
+import { groupRuns, pickRun, trainStatus, tourState, positionInfo, legEnds, carOrder, tourBreaks, breakTimes, disruptionsAhead, routeFrom, routeStops, sisterTrains, nameCauses, platformSide } from '../supabase/functions/min-tur/live.js'
 
 const stations = {
   M: { name: 'Malmö C', lon: 13.0007, lat: 55.6096 },
@@ -461,6 +461,21 @@ describe('funktionen min-tur', () => {
     expect((await call({ action: 'train', train: '526' }, { 'x-watch-token': token })).status).toBe(401)
   })
 
+  it('klockan talar om vilka notiser den har lagt själv, och får inga påminnelser för det som redan är skickat', async () => {
+    vi.setSystemTime(new Date('2026-12-28T07:30:00Z'))
+    const start = await call({ action: 'pair_start' }, web())
+    const w = { 'x-watch-token': (await call({ action: 'pair_claim', code: start.body.code })).body.token }
+    const stops = async () => (await call({ action: 'mine' }, w)).body.trains[0].status.stops.filter((s) => s.reminder)
+    const [first, ...rest] = await stops()
+    expect(first.reminder.key).toMatch(/^stop\|526\|2026-12-28\|/)
+    tables.watch_devices[0].push_state = { sent: { x: 1 } }
+    expect((await call({ action: 'armed', stops: { [first.reminder.key]: first.reminder.eta, skräp: 'x' } }, w)).body).toEqual({ ok: true })
+    expect(tables.watch_devices[0].push_state).toEqual({ sent: { x: 1 }, armed: { [first.reminder.key]: Date.parse(first.reminder.eta) } })
+    expect((await call({ action: 'armed', stops: {} }, web())).status).toBe(403)
+    tables.watch_devices[0].push_state = { sent: { [first.reminder.key]: { n: 1 } } }
+    expect((await stops()).map((s) => s.reminder.key)).toEqual(rest.map((s) => s.reminder.key))
+  })
+
   it('koden slutar gälla efter 5 minuter och efter 5 fel försök', async () => {
     vi.setSystemTime(new Date('2026-12-28T12:00:00Z'))
     const a = await call({ action: 'pair_start' }, web())
@@ -613,5 +628,19 @@ describe('avstigningssida', () => {
     const go = (track) => trainStatus(pickRun(groupRuns(run526('2026-12-28', { 'Avgang|M': { TimeAtLocation: at('2026-12-28', '07:08') }, 'Ankomst|Hm': { TrackAtLocation: track } }))), null, { stations, codes, sides, now: now('2026-12-28', '07:12') })
     expect(go('3').stops.find((x) => x.signature === 'Hm').side).toBe('V')
     expect(go('5').stops.find((x) => x.signature === 'Hm').side).toBeUndefined()
+  })
+})
+
+describe('carOrder', () => {
+  const row = (d, code = 'TNA001') => ({ TrainComposition: [{ Code: 'TNA022', Description: 'Långt tåg.' }, { Code: code, Description: d }] })
+  it('plockar vagnsordningen, främsta vagnen först', () => {
+    expect(carOrder(row('Vagnsordning 7-6-5-4-3-1'))).toBe('7-6-5-4-3-1')
+    expect(carOrder(row('Vagnsordning Lok-9-8-7-6-5-4-3-2'))).toBe('Lok-9-8-7-6-5-4-3-2')
+    expect(carOrder(row('Vagnsordning Lok,15,14,Krog,11,10'))).toBe('Lok-15-14-Krog-11-10')
+  })
+  it('ger null utan vagnsordning', () => {
+    expect(carOrder(null)).toBe(null)
+    expect(carOrder({})).toBe(null)
+    expect(carOrder(row('Bakre delen går till Hyllie.', 'TNA028'))).toBe(null)
   })
 })

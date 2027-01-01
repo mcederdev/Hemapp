@@ -52,6 +52,9 @@ struct BreakView: View {
                 }
                 .font(.caption2).foregroundStyle(.secondary)
             }
+            if let order = leg?.carOrder, s?.state != .canceled {
+                CarOrderStrip(order: order, height: 16).padding(.top, 2)
+            }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))

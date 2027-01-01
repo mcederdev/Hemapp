@@ -559,6 +559,17 @@ export function breakTimes(brk, prevLeg) {
 }
 
 /**
+ * Vagnsordningen där jag kliver på, främsta vagnen först: "7-6-5-4-3-1" eller "Lok-9-8-7".
+ * Trafikverkets TrainComposition med kod TNA001 ("Vagnsordning 7-6-5-4-3-1"). Annars null.
+ */
+export function carOrder(row) {
+  const hit = (row?.TrainComposition || []).find((c) => c?.Code === 'TNA001' && /^Vagnsordning\s/i.test(c.Description || ''))
+  if (!hit) return null
+  const parts = hit.Description.replace(/^Vagnsordning\s+/i, '').replace(/\.$/, '').split(/\s*[-,]\s*/).filter(Boolean)
+  return parts.length ? parts.join('-') : null
+}
+
+/**
  * Min del av tåget i turen. Turregistret har egna stationskoder (MC, LP, DK.KH), så stationen letas upp
  * i Trafikverkets svar på tiden: avgången och ankomsten som ligger inom 3 minuter från turens tider.
  * leg = { from, to, depLocal: 'YYYY-MM-DDTHH:MM', arrLocal }. Ger { fromName, toName, fromSig, toSig }.
@@ -579,7 +590,9 @@ export function legEnds(run, leg, stations) {
     return hit ? hit[1].name : code
   }
   const dep = byTime('Avgang', leg.depLocal), arr = byTime('Ankomst', leg.arrLocal)
+  const order = carOrder(dep)
   return {
+    ...(order ? { carOrder: order } : {}),
     fromSig: dep?.LocationSignature ?? null, toSig: arr?.LocationSignature ?? null,
     fromName: dep ? stations?.[dep.LocationSignature]?.name || dep.LocationSignature : lookup(leg.from),
     toName: arr ? stations?.[arr.LocationSignature]?.name || arr.LocationSignature : lookup(leg.to)

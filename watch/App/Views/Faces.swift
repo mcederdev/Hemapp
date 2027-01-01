@@ -216,6 +216,10 @@ struct InstrumentBreak: View {
                 Text("−\(late) min, sen").font(.caption2.weight(.semibold)).foregroundStyle(.red)
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
+            // Nästa tågs vagnsordning inne i ringen, under siffran
+            if let order = leg?.carOrder, leg?.status?.state != .canceled {
+                CarOrderStrip(order: order, height: 18, label: false).padding(.top, 1)
+            }
         }
         .foregroundStyle(soon ? .orange : .primary)
         // Nästa tåg i hörnen nedanför ringen
@@ -350,6 +354,9 @@ struct MinimalBreak: View {
             if let s = leg?.status, s.state == .canceled || s.delayMinutes > 0 {
                 Text("\(rest.nextTrain) \(s.state == .canceled ? "inställt" : Display.delayText(s.delayMinutes))")
                     .font(.callout.weight(.semibold)).foregroundStyle(.red).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            if let order = leg?.carOrder, leg?.status?.state != .canceled {
+                CarOrderStrip(order: order, height: 24, label: true).padding(.top, 2)
             }
         }
         .padding(.horizontal, 6)
