@@ -87,7 +87,7 @@ export function layoverTimes(plan, startDay) {
 // delays = { [tågnummer]: minuter sent vid ankomst }. Ger [{ from, to, train, delay, kind, kvarts, extra }] i minuter (kvarts = minuter av biten som låg i kvartstid) från startdagens midnatt.
 // extraAt = { [station]: minuter } läggs på ett SENT tåg som slutar där, t.ex. { MC: 1 }: i Malmö klockar Trafikverket
 // tåget en bit före plattformen, men arbetet räknas tills det står still och dörrarna är frilagda (Magnus 2027-01-01).
-// delay i svaret är fortfarande tågets verkliga försening (den som står i motiveringen), extra är de tillagda minuterna.
+// delay i svaret har den extra minuten med (5 min enligt Trafikverket i Malmö = 6 min, även i motiveringen, Magnus 2027-01-01); extra = de tillagda minuterna.
 const ABSORB_PAID = new Set(['betald_rast', 'disp'])
 export function delayOvertime(plan, startDay, delays, extraAt = {}) {
   if (!plan) return []
@@ -100,6 +100,7 @@ export function delayOvertime(plan, startDay, delays, extraAt = {}) {
     if (delay <= 0) return
     const extra = extraAt?.[t.to] || 0
     let left = delay + extra
+    const late = delay + extra
     for (let j = i + 1; j < list.length && left > 0; j++) {
       const s = list[j]
       if (s.a < t.b) continue // ligger ovanpå tåget
@@ -108,11 +109,11 @@ export function delayOvertime(plan, startDay, delays, extraAt = {}) {
       if (ABSORB_PAID.has(s.type)) left -= Math.min(left, len)
       else if (REST.has(s.type)) {
         const eat = Math.min(left, len)
-        push(out, { from: s.a, to: s.a + eat, train: t.train, delay, kind: s.type, kvarts: s.type === 'kvartstid' ? eat : 0, extra })
+        push(out, { from: s.a, to: s.a + eat, train: t.train, delay: late, kind: s.type, kvarts: s.type === 'kvartstid' ? eat : 0, extra })
         left -= eat
       }
     }
-    if (left > 0) push(out, { from: end, to: end + left, train: t.train, delay, kind: 'turslut', kvarts: 0, extra })
+    if (left > 0) push(out, { from: end, to: end + left, train: t.train, delay: late, kind: 'turslut', kvarts: 0, extra })
   })
   return out
 }

@@ -16,7 +16,7 @@ it('visar förslaget och turen', () => {
   const props = { me: { id: 'm' }, householdId: 'h', regRows: [{ month: '2026-12', ...reg }], reloadRegs: () => {}, tours, suggestions: trainSuggestions(tours), ot: {}, s: { salary: 43670 }, minMinutes: 15, reloadTrains: () => {} }
   const html = renderToString(createElement('div', null, createElement(TrainSuggestions, props), createElement(TrainRegister, props)))
   const text = html.replace(/<!-- -->/g, '')
-  expect(text).toContain('Tåg 527 kom 25 min sent')
+  expect(text).toContain('Tåg 527 kom 26 min sent')
   expect(text).toContain('14:07–14:33 efter turslut')
   expect(text).toContain('+1 min i Malmö')
   expect(html).toContain('Lägg till')
