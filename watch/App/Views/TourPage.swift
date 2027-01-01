@@ -14,16 +14,11 @@ struct TourPage: View {
                 // Följt tåg: tåg och slutstation uppe bredvid klockan, där inget scrollar in under
                 if model.follow != nil, let s = model.other {
                     ToolbarItem(placement: .topBarLeading) { TrainPill(status: s) }
-                } else if model.follow == nil, let leg = selectedLeg {
-                    // Turens tåg: numret står på klockans rad, så att kortet börjar högst upp
-                    ToolbarItem(placement: .topBarLeading) { TrainPill(train: leg.train) }
                 }
             }
-    }
-
-    private var selectedLeg: Leg? {
-        guard let trains = model.tour?.trains, !trains.isEmpty else { return nil }
-        return trains.first { $0.id == model.selection } ?? model.tour?.current.flatMap { trains.indices.contains($0) ? trains[$0] : nil }
+            // Turens tåg: ingen verktygsrad alls, så att kortet börjar direkt under klockslaget.
+            // Tågnumret står litet på klockans rad (se NowCard).
+            .toolbar(model.follow == nil && model.tour?.trains.isEmpty == false ? .hidden : .automatic, for: .navigationBar)
     }
 
     @ViewBuilder private var content: some View {

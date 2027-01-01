@@ -65,6 +65,14 @@ struct NowCard: View {
         }
         .padding(.horizontal, 2)
         .contentShape(Rectangle())
+        // Tågnumret litet uppe till vänster, på samma rad som klockslaget
+        .overlay(alignment: .topLeading) {
+            Text(leg.train)
+                .font(.footnote.weight(.bold).monospacedDigit()).foregroundStyle(.orange)
+                .padding(.leading, 18).padding(.top, 10)
+                .ignoresSafeArea()
+                .accessibilityLabel("Tåg \(leg.train)")
+        }
     }
 }
 
