@@ -431,7 +431,7 @@ const X55 = 105
 
 /**
  * Tågets längd i meter från vagnsordningen ("7-6-5-4-3-1"), eller null när den inte går att veta.
- * X2 känns igen på vagnarna 1 och 3–7 (ingen vagn 2), X55 på exakt 1–4. Ett andra sätt har tiotal (11, 13–17).
+ * X2 känns igen på vagnarna 1 och 3–7 (ibland också 2), X55 på exakt 1–4. Ett andra sätt har tiotal (11, 13–17).
  * X2-sätt = motorvagn + manövervagn + mellanvagnar, X55-sätt = 105 m. Allt annat (lok, andra tågtyper) ger null,
  * och då varnar appen inte.
  */
@@ -449,8 +449,9 @@ export function trainLength(order) {
   let m = 0
   for (const cars of units.values()) {
     const has = (...c) => c.every((x) => cars.has(x))
-    // X2: vagn 1 och 3 (ingen vagn 2), minst fem fordon, inget över 7
-    if (cars.size >= 5 && has(1, 3) && !cars.has(2) && !cars.has(0) && [...cars].every((c) => c <= 7)) m += X2.power + X2.cab + (cars.size - 1) * X2.middle
+    // X2: vagn 1 och 3, minst fem vagnar, inget över 7. Vagn 2 finns ibland med (548 2027-01-01: "7-6-5-4-3-2-1").
+    // Motorvagnen har inget nummer, så varje numrerad vagn utöver manövervagnen är en mellanvagn.
+    if (cars.size >= 5 && has(1, 3) && !cars.has(0) && [...cars].every((c) => c <= 7)) m += X2.power + X2.cab + (cars.size - 1) * X2.middle
     // X55: exakt vagn 1–4
     else if (cars.size === 4 && has(1, 2, 3, 4)) m += X55
     else return null
