@@ -84,9 +84,12 @@ export function layoverTimes(plan, startDay) {
 // Ett sent tåg skjuter allt efter sig. Fram till nästa tåg äts förseningen upp av pauser i tur och ordning:
 // betald rast och disponibel tid ger ingen övertid, men kvartstid och obetald tid som försvinner blir övertid.
 // Är det turens sista tåg blir resten övertid efter turslut.
-// delays = { [tågnummer]: minuter sent vid ankomst }. Ger [{ from, to, train, delay, kind, kvarts }] i minuter (kvarts = minuter av biten som låg i kvartstid) från startdagens midnatt.
+// delays = { [tågnummer]: minuter sent vid ankomst }. Ger [{ from, to, train, delay, kind, kvarts, extra }] i minuter (kvarts = minuter av biten som låg i kvartstid) från startdagens midnatt.
+// extraAt = { [station]: minuter } läggs på ett SENT tåg som slutar där, t.ex. { MC: 1 }: i Malmö klockar Trafikverket
+// tåget en bit före plattformen, men arbetet räknas tills det står still och dörrarna är frilagda (Magnus 2027-01-01).
+// delay i svaret är fortfarande tågets verkliga försening (den som står i motiveringen), extra är de tillagda minuterna.
 const ABSORB_PAID = new Set(['betald_rast', 'disp'])
-export function delayOvertime(plan, startDay, delays) {
+export function delayOvertime(plan, startDay, delays, extraAt = {}) {
   if (!plan) return []
   const list = plan.segments.map((s) => ({ ...s, a: absMin(s, startDay, 's'), b: absMin(s, startDay, 'e') })).sort((x, y) => x.a - y.a || (x.type === 'tag' ? -1 : 1))
   const end = Math.max(...list.map((s) => s.b))
@@ -95,7 +98,8 @@ export function delayOvertime(plan, startDay, delays) {
     if (t.type !== 'tag' || !t.train) return
     const delay = Math.round(delays?.[t.train] || 0)
     if (delay <= 0) return
-    let left = delay
+    const extra = extraAt?.[t.to] || 0
+    let left = delay + extra
     for (let j = i + 1; j < list.length && left > 0; j++) {
       const s = list[j]
       if (s.a < t.b) continue // ligger ovanpå tåget
@@ -104,11 +108,11 @@ export function delayOvertime(plan, startDay, delays) {
       if (ABSORB_PAID.has(s.type)) left -= Math.min(left, len)
       else if (REST.has(s.type)) {
         const eat = Math.min(left, len)
-        push(out, { from: s.a, to: s.a + eat, train: t.train, delay, kind: s.type, kvarts: s.type === 'kvartstid' ? eat : 0 })
+        push(out, { from: s.a, to: s.a + eat, train: t.train, delay, kind: s.type, kvarts: s.type === 'kvartstid' ? eat : 0, extra })
         left -= eat
       }
     }
-    if (left > 0) push(out, { from: end, to: end + left, train: t.train, delay, kind: 'turslut', kvarts: 0 })
+    if (left > 0) push(out, { from: end, to: end + left, train: t.train, delay, kind: 'turslut', kvarts: 0, extra })
   })
   return out
 }

@@ -44,6 +44,18 @@ describe('övertid av försenade tåg', () => {
   it('överliggning: lång försening äter kvartstid och sedan obetald vila', () => {
     expect(ot('M1L548', '2026-12-11', '2026-12-12', { 548: 80 })).toEqual(['548 21:00–22:20 kvartstid+obetalt'])
   })
+  it('extra minut i Malmö läggs bara på sena tåg som slutar där', () => {
+    const MC = { MC: 1 }
+    const full = (title, d1, d2, delays) => delayOvertime(tourPlan(regs, title, d1, d2), d1, delays, MC)
+    // 527 slutar i Malmö C: 25 min sent ger 26 min efter turslut, men motiveringen har kvar 25
+    expect(full('M1L524', '2026-12-16', '2026-12-16', { 527: 25 })).toMatchObject([{ train: '527', delay: 25, extra: 1, from: 847, to: 873 }])
+    // andra stationer: ingen extra minut (524 slutar i Lund)
+    expect(full('M1L524', '2026-12-16', '2026-12-16', { 524: 20 })).toMatchObject([{ train: '524', from: 543, to: 563, extra: 0 }])
+    // i tid: ingen extra minut
+    expect(full('M1L524', '2026-12-16', '2026-12-16', { 527: 0 })).toEqual([])
+    // utan stationstillägg som förut (kollegasidan)
+    expect(ot('M1L524', '2026-12-16', '2026-12-16', { 527: 25 })).toEqual(['527 14:07–14:32 turslut'])
+  })
   it('försening som är större än pausen fortsätter inte förbi nästa tåg', () => {
     // 529 sent 70 min in mot disp 15:31–16:26 (55 min betald): ingen övertid, nästa tåg räknas för sig
     expect(ot('M1L021E', '2026-12-14', '2026-12-14', { 529: 70 })).toEqual([])
@@ -70,7 +82,7 @@ describe('förslag i appen', async () => {
   it('sent sista tåg blir ett förslag efter turslut, och föreslås inte igen när det är tillagt eller nekat', () => {
     const tours = shiftTours([shift], regs, [late])
     const [x] = trainSuggestions(tours)
-    expect(x).toMatchObject({ train: '527', delay: 25, kind: 'turslut', minutes: 25 })
+    expect(x).toMatchObject({ train: '527', delay: 25, kind: 'turslut', minutes: 26, extra: 1 })
     expect(x.start.getHours() * 60 + x.start.getMinutes()).toBe(14 * 60 + 7)
     expect(trainSuggestions(tours, [{ starts_at: x.start.toISOString() }])).toEqual([])
     expect(trainSuggestions(tours, [], [x.key])).toEqual([])
