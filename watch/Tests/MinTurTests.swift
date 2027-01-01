@@ -376,6 +376,13 @@ final class FaceTests: XCTestCase {
         XCTAssertEqual(FaceLogic.dialRadius(in: .zero), 0)
     }
 
+    func testDigitFillsAreaButFitsWidth() {
+        let area = CGSize(width: 192, height: 125)
+        XCTAssertLessThanOrEqual(FaceLogic.digitSize("14", in: area) * 1.3, area.width + 0.01)
+        XCTAssertEqual(FaceLogic.digitSize("9", in: area), 125 / 0.74, accuracy: 0.01)   // en siffra begränsas av höjden
+        XCTAssertGreaterThan(FaceLogic.digitSize("14", in: area), FaceLogic.digitSize("1:05", in: area))
+    }
+
     func testBreakLabelOnClockRow() {
         var b = Break(kind: "rast", start: now, leaveAt: now.addingTimeInterval(20 * 60), next: "x", nextTrain: "529")
         XCTAssertEqual(BreakLogic.label(b, now: now), "Rast")

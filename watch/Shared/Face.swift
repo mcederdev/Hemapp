@@ -52,6 +52,14 @@ enum FaceLogic {
         minutes < 100 ? "\(minutes)" : "\(minutes / 60):\(String(format: "%02d", minutes % 60))"
     }
 
+    /// Teckenstorlek för den stora siffran, så att siffrorna fyller ytan. Siffror är cirka 0,7 av
+    /// teckenstorleken höga och 0,65 breda, kolonet cirka 0,3 brett.
+    static func digitSize(_ text: String, in size: CGSize) -> CGFloat {
+        let width = text.reduce(CGFloat(0)) { $0 + ($1 == ":" ? 0.3 : 0.65) }
+        guard width > 0 else { return 10 }
+        return max(10, min(size.height / 0.74, size.width / width))
+    }
+
     /// Mätaren är en timme: så många streck tänds (1–60)
     static func litTicks(_ minutes: Int) -> Int { min(60, max(0, minutes)) }
 

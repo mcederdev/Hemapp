@@ -244,16 +244,17 @@ struct InstrumentBreak: View {
 
 // MARK: - B. Avskalad
 
-/// Den stora tunna siffran. Fyller höjden som blir över ovanför raderna, smalnar av vid tre siffror.
+/// Den stora tunna siffran. Fyller ytan ovanför raderna och ligger överst i den, direkt under klockslaget.
 private func bigLight(_ text: String) -> some View {
     GeometryReader { g in
-        let size = min(160, max(10, g.size.height * 1.1))
+        let size = FaceLogic.digitSize(text, in: g.size)
         Text(text)
             .font(.system(size: size, weight: .light)).monospacedDigit()
             .lineLimit(1).minimumScaleFactor(0.3)
             .contentTransition(.numericText(countsDown: true))
             .frame(width: g.size.width, height: size * 1.3)
-            .position(x: g.size.width / 2, y: g.size.height / 2)
+            // Siffrans överkant mot ytans överkant: teckenraden har annars luft ovanför siffrorna
+            .position(x: g.size.width / 2, y: size * 0.355 + 3)
     }
 }
 
@@ -267,7 +268,7 @@ struct MinimalTrip: View {
         VStack(alignment: .leading, spacing: 0) {
             bigLight(FaceLogic.bigNumber(m))
             Text(target.isDeparture ? "\(status.train) från \(target.stop.name)" : target.stop.name)
-                .font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                .font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
             HStack(spacing: 4) {
                 Text(Display.time(target.time)).monospacedDigit().foregroundStyle(.secondary)
                 if let x = target.stop.exchangeText { Text(x).foregroundStyle(.cyan).minimumScaleFactor(0.6) }
@@ -338,14 +339,12 @@ struct MinimalBreak: View {
         let soon = BreakLogic.isSoon(rest, now: now)
         VStack(alignment: .leading, spacing: 0) {
             bigLight(FaceLogic.bigNumber(m))
-            Text("Gå \(Display.time(rest.leaveAt))").font(.title3.weight(.semibold))
+            Text("Gå \(Display.time(rest.leaveAt))").font(.title2.weight(.semibold))
                 .foregroundStyle(soon ? .orange : .primary)
-            // Nästa tåg visas bara när det är sent eller inställt
+            // Nästa tåg visas bara när det är sent eller inställt. "Rast" står redan på klockans rad.
             if let s = leg?.status, s.state == .canceled || s.delayMinutes > 0 {
                 Text("\(rest.nextTrain) \(s.state == .canceled ? "inställt" : Display.delayText(s.delayMinutes))")
                     .font(.callout.weight(.semibold)).foregroundStyle(.red).lineLimit(1).minimumScaleFactor(0.7)
-            } else {
-                Text(soon ? "Dags att gå" : (rest.kind == "disp" ? "Disp" : "Rast")).font(.callout).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 6)

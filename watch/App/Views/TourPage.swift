@@ -177,6 +177,7 @@ struct AheadView: View {
                     Spacer(minLength: 2)
                     if f.eta > Date() {
                         Text("om \(Display.remaining(to: f.eta))").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.7)   // "om 3 h 53 min" får plats på 42 mm
                     }
                 }
                 HStack(spacing: 4) {
