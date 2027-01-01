@@ -27,7 +27,6 @@ struct OtherTrainPage: View {
             TourListSection()
             SettingsSection()
         }
-        .navigationTitle("Annat tåg")
         .sheet(isPresented: $showPad) {
             NumberPad { model.followTrain($0) }
         }
