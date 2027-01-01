@@ -47,8 +47,8 @@ describe('övertid av försenade tåg', () => {
   it('extra minut i Malmö läggs bara på sena tåg som slutar där', () => {
     const MC = { MC: 1 }
     const full = (title, d1, d2, delays) => delayOvertime(tourPlan(regs, title, d1, d2), d1, delays, MC)
-    // 527 slutar i Malmö C: 25 min sent ger 26 min efter turslut, men motiveringen har kvar 25
-    expect(full('M1L524', '2026-12-16', '2026-12-16', { 527: 25 })).toMatchObject([{ train: '527', delay: 25, extra: 1, from: 847, to: 873 }])
+    // 527 slutar i Malmö C: 25 min sent enligt Trafikverket = 26 min sent, även i motiveringen
+    expect(full('M1L524', '2026-12-16', '2026-12-16', { 527: 25 })).toMatchObject([{ train: '527', delay: 26, extra: 1, from: 847, to: 873 }])
     // andra stationer: ingen extra minut (524 slutar i Lund)
     expect(full('M1L524', '2026-12-16', '2026-12-16', { 524: 20 })).toMatchObject([{ train: '524', from: 543, to: 563, extra: 0 }])
     // i tid: ingen extra minut
@@ -82,19 +82,19 @@ describe('förslag i appen', async () => {
   it('sent sista tåg blir ett förslag efter turslut, och föreslås inte igen när det är tillagt eller nekat', () => {
     const tours = shiftTours([shift], regs, [late])
     const [x] = trainSuggestions(tours)
-    expect(x).toMatchObject({ train: '527', delay: 25, kind: 'turslut', minutes: 26, extra: 1 })
+    expect(x).toMatchObject({ train: '527', delay: 26, kind: 'turslut', minutes: 26, extra: 1 })
     expect(x.start.getHours() * 60 + x.start.getMinutes()).toBe(14 * 60 + 7)
     expect(trainSuggestions(tours, [{ starts_at: x.start.toISOString() }])).toEqual([])
     expect(trainSuggestions(tours, [], [x.key])).toEqual([])
   })
-  it('orsaken följer med förslaget och skrivs i anteckningen', async () => {
+  it('orsaken följer med förslaget och skrivs i anteckningen (Malmö: +1 min även i texten)', async () => {
     const { suggestionNote } = await import('../src/lib/trainOvertime.js')
     const [x] = trainSuggestions(shiftTours([shift], regs, [{ ...late, reason: 'Signalfel' }]))
     expect(x.reason).toBe('Signalfel')
-    expect(suggestionNote(x)).toBe('Tåg 527 försenat 25 min, signalfel')
-    expect(suggestionNote(x, 'Spårhalka, godståg blockerade. ')).toBe('Tåg 527 försenat 25 min, spårhalka, godståg blockerade')
+    expect(suggestionNote(x)).toBe('Tåg 527 försenat 26 min, signalfel')
+    expect(suggestionNote(x, 'Spårhalka, godståg blockerade. ')).toBe('Tåg 527 försenat 26 min, spårhalka, godståg blockerade')
     const [y] = trainSuggestions(shiftTours([shift], regs, [late]))
-    expect(suggestionNote(y)).toBe('Tåg 527 försenat 25 min')
+    expect(suggestionNote(y)).toBe('Tåg 527 försenat 26 min')
   })
   it('överliggningens tider tas ur registret', () => {
     const lay = { key: 'b', title: 'M1L548', start: new Date(2026, 11, 11, 17, 26), end: new Date(2026, 11, 12, 12, 7) }

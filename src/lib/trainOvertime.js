@@ -31,7 +31,7 @@ export function shiftTours(shifts, regs, trainRows) {
 }
 
 // Sent tåg till Malmö C får en extra minut: Trafikverket klockar ankomsten en bit före plattformen (Magnus 2027-01-01).
-// Bara Malmö och bara när tåget är sent. Motiveringen har kvar tågets verkliga försening.
+// Bara Malmö och bara när tåget är sent. Minuten räknas in i förseningen, även i motiveringen (5 min enligt Trafikverket = "försenat 6 min").
 export const EXTRA_AT = { MC: 1 }
 
 // Förslag: [{ key, day, train, delay, kind, start, end, minutes, shift, reason }]. reason = orsaken enligt Trafikverket. existing = befintlig övertid (för att inte föreslå samma igen).
