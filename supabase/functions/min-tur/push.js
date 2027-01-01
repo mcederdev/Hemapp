@@ -126,7 +126,7 @@ export function pushAlerts(run, status, opts = {}) {
       const track = arr.TrackAtLocation || dep?.TrackAtLocation
       const stop = status.stops?.find((s) => s.signature === arr.LocationSignature)
       const exchange = stop?.exchange
-      const short = stop?.platform?.short ? `Kort plattform ${stop.platform.length} m` : null
+      const short = stop?.platform?.short ? `kort plattform ${stop.platform.length} m` : null
       alerts.push({
         key: stopKey(run, arr), kind: 'stop',
         // Sparas med notisen, så att det går att se efteråt varför den kom när den kom
