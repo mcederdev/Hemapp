@@ -68,11 +68,6 @@ struct Stop: Codable, Hashable, Sendable {
         guard let p = platform, p.short == true, p.train != nil else { return nil }
         return "Plf: \(p.length)m"
     }
-    /// Plattformens längd när tågets längd inte är känd: då varnar appen inte, utan visar att den saknas
-    var platformUnknownText: String? {
-        guard let p = platform, p.train == nil else { return nil }
-        return "Plattform \(p.length) m · tåglängd okänd"
-    }
 
     var sideText: String? {
         switch side {
