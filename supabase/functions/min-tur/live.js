@@ -418,11 +418,13 @@ export function platformLength(lengths, sig, track, path) {
 
 // X2000 (SJ X2): motorvagn 17,255 m, manövervagn 22,255 m, mellanvagn 24,95 m (7 fordon = 164,26 m).
 const X2 = { power: 17.255, cab: 22.255, middle: 24.95 }
+// X55 (SJ 3000, Regina): fyra vagnar 1–4, 105 m per sätt. Trafikverket skriver "4-3-2-1" (tåg 491, 2027-01-01).
+const X55 = 105
 
 /**
  * Tågets längd i meter från vagnsordningen ("7-6-5-4-3-1"), eller null när den inte går att veta.
- * Bara X2 känns igen: vagnarna heter 1 och 3–7 (ingen vagn 2), och ett andra sätt har tiotal (11, 13–17).
- * Varje sätt = motorvagn + manövervagn + mellanvagnar. Allt annat (lok, andra tågtyper) ger null,
+ * X2 känns igen på vagnarna 1 och 3–7 (ingen vagn 2), X55 på exakt 1–4. Ett andra sätt har tiotal (11, 13–17).
+ * X2-sätt = motorvagn + manövervagn + mellanvagnar, X55-sätt = 105 m. Allt annat (lok, andra tågtyper) ger null,
  * och då varnar appen inte.
  */
 export function trainLength(order) {
@@ -432,15 +434,18 @@ export function trainLength(order) {
   const units = new Map()
   for (const p of parts.map(Number)) {
     const u = Math.floor(p / 10), car = p % 10
-    if (car === 2 || car === 0 || car > 7) return null
     const set = units.get(u) || new Set()
     if (set.has(car)) return null
     units.set(u, set.add(car))
   }
   let m = 0
   for (const cars of units.values()) {
-    if (cars.size < 5 || !cars.has(1) || !cars.has(3)) return null
-    m += X2.power + X2.cab + (cars.size - 1) * X2.middle
+    const has = (...c) => c.every((x) => cars.has(x))
+    // X2: vagn 1 och 3 (ingen vagn 2), minst fem fordon, inget över 7
+    if (cars.size >= 5 && has(1, 3) && !cars.has(2) && !cars.has(0) && [...cars].every((c) => c <= 7)) m += X2.power + X2.cab + (cars.size - 1) * X2.middle
+    // X55: exakt vagn 1–4
+    else if (cars.size === 4 && has(1, 2, 3, 4)) m += X55
+    else return null
   }
   return Math.round(m)
 }
