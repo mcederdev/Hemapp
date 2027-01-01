@@ -81,6 +81,8 @@ struct TourListSection: View {
                             }
                             Text("\(Display.time(leg.dep)) \(leg.fromName ?? "") → \(leg.toName ?? "")")
                                 .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                            // Vagnsordningen syns alltid här, när Trafikverket har den
+                            if let order = leg.carOrder { CarOrderStrip(order: order, height: 16) }
                         }
                     }
                 }

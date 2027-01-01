@@ -228,7 +228,7 @@ struct InstrumentBreak: View {
             .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 10)
             if let order = leg?.carOrder, leg?.status?.state != .canceled {
-                CarOrderStrip(order: order, height: 12, label: false).padding(.horizontal, 18).padding(.top, 2)
+                CarOrderStrip(order: order, height: 18, label: false).padding(.top, 1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -337,7 +337,7 @@ struct MinimalBreak: View {
                 Text(soon ? "Dags att gå" : (rest.kind == "disp" ? "Disp" : "Rast")).font(.callout).foregroundStyle(.secondary)
             }
             if let order = leg?.carOrder, leg?.status?.state != .canceled {
-                CarOrderStrip(order: order, height: 16, label: false).padding(.top, 3)
+                CarOrderStrip(order: order, height: 24, label: true).padding(.top, 2)
             }
         }
         .padding(.horizontal, 6)

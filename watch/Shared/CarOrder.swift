@@ -14,12 +14,19 @@ enum CarOrder {
         return leg.status?.state == .notDeparted
     }
 
-    /// Uppläst text: "Vagnsordning, främst vagn 7, sedan 6, 5, 4, 3, 1"
+    /// Som Magnus vill läsa den: bakersta vagnen → främsta, t.ex. "1 → 7" när 7 går först.
+    /// Lok och andra icke-nummer räknas inte. Nil när inga vagnnummer finns.
+    static func arrow(_ order: String?) -> String? {
+        let numbers = cars(order).filter { Int($0) != nil }
+        guard let front = numbers.first, let rear = numbers.last else { return nil }
+        return front == rear ? front : "\(rear) → \(front)"
+    }
+
+    /// Uppläst text: "Vagnsordning, vagn 7 först, vagn 1 sist"
     static func spoken(_ order: String?) -> String {
-        let c = cars(order)
-        guard let first = c.first else { return "" }
-        let name = { (x: String) in Int(x) != nil ? "vagn \(x)" : x.lowercased() }
-        return "Vagnsordning, främst \(name(first))" + (c.count > 1 ? ", sedan " + c.dropFirst().joined(separator: ", ") : "")
+        let numbers = cars(order).filter { Int($0) != nil }
+        guard let front = numbers.first, let rear = numbers.last else { return "" }
+        return front == rear ? "Vagnsordning, vagn \(front)" : "Vagnsordning, vagn \(front) först, vagn \(rear) sist"
     }
 
     /// Där jag kliver på: stationen, avgångstiden och spåret. Utan matchande station: tågets nästa avgång.

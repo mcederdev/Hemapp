@@ -364,7 +364,12 @@ final class FaceTests: XCTestCase {
         XCTAssertEqual(CarOrder.cars("7-6-5-4-3-1"), ["7", "6", "5", "4", "3", "1"])
         XCTAssertEqual(CarOrder.cars("Lok-9-8"), ["Lok", "9", "8"])
         XCTAssertEqual(CarOrder.cars(nil), [])
-        XCTAssertEqual(CarOrder.spoken("7-6-1"), "Vagnsordning, främst vagn 7, sedan 6, 1")
+        XCTAssertEqual(CarOrder.arrow("7-6-5-4-3-1"), "1 → 7")
+        XCTAssertEqual(CarOrder.arrow("1-3-4-5-6-7"), "7 → 1")
+        XCTAssertEqual(CarOrder.arrow("Lok-9-8-7-6-5-4-3-2"), "2 → 9")
+        XCTAssertEqual(CarOrder.arrow("3"), "3")
+        XCTAssertNil(CarOrder.arrow(nil))
+        XCTAssertEqual(CarOrder.spoken("7-6-1"), "Vagnsordning, vagn 7 först, vagn 1 sist")
         // Fältet avkodas från servern och saknas i äldre svar
         let leg = try JSON.decoder.decode(Leg.self, from: Data(#"{"train":"538","date":"2026-12-31","carOrder":"7-6-5-4-3-1"}"#.utf8))
         XCTAssertEqual(leg.carOrder, "7-6-5-4-3-1")

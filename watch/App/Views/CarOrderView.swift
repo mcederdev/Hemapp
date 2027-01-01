@@ -1,38 +1,23 @@
 import SwiftUI
 
-// Vagnsordningen som en rad rutor, främsta vagnen till vänster och tänd i orange.
-// Samma rad i alla tre urtavlorna: på sidan före första tåget och i rastvyn.
+// Vagnsordningen som "1 → 7": bakersta vagnen till vänster, pilen pekar mot den främsta (Magnus 2027-01-01).
+// Samma rad i alla tre urtavlorna: på sidan före första tåget och i rastvyn, och alltid i turens lista på Annat tåg.
 struct CarOrderStrip: View {
     var order: String
-    var height: CGFloat = 20
-    var label = true          // "Främst" före rutorna, när det får plats
+    var height: CGFloat = 20      // textens ungefärliga höjd
+    var label = true              // "Vagnar" före, när det får plats
 
     var body: some View {
-        let cars = CarOrder.cars(order)
-        ViewThatFits(in: .horizontal) {
-            if label { row(cars, label: true) }
-            row(cars, label: false)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(CarOrder.spoken(order))
-    }
-
-    private func row(_ cars: [String], label: Bool) -> some View {
-        HStack(spacing: 3) {
-            if label {
-                Text("Främst").font(.caption2.weight(.semibold)).foregroundStyle(.orange).fixedSize()
+        if let arrow = CarOrder.arrow(order) {
+            HStack(spacing: 4) {
+                if label { Text("Vagnar").font(.system(size: height * 0.6, weight: .semibold)).foregroundStyle(.secondary) }
+                Text(arrow)
+                    .font(.system(size: height * 0.85, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(.orange)
             }
-            ForEach(Array(cars.enumerated()), id: \.offset) { i, car in
-                Text(car)
-                    .font(.system(size: height * 0.62, weight: .bold, design: .rounded)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .frame(minWidth: height * 0.85, maxWidth: car.count > 2 ? nil : height * 1.1)
-                    .frame(height: height)
-                    .padding(.horizontal, car.count > 2 ? 3 : 0)
-                    .foregroundStyle(i == 0 ? .black : .primary)
-                    .background(RoundedRectangle(cornerRadius: height * 0.25)
-                        .fill(i == 0 ? AnyShapeStyle(.orange) : AnyShapeStyle(.quaternary)))
-            }
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CarOrder.spoken(order))
         }
     }
 }
@@ -52,9 +37,9 @@ struct CarOrderPage: View {
             Text("\(leg.train) mot \(leg.status?.destination ?? leg.toName ?? "")")
                 .font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 0)
-            CarOrderStrip(order: leg.carOrder ?? "", height: 30, label: false)
+            CarOrderStrip(order: leg.carOrder ?? "", height: 44, label: false)
                 .frame(maxWidth: .infinity)
-            Text("Främsta vagnen först, i färdriktningen").font(.caption2).foregroundStyle(.secondary)
+            Text("Pilen pekar mot främsta vagnen").font(.caption2).foregroundStyle(.secondary)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HStack {
