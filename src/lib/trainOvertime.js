@@ -30,6 +30,10 @@ export function shiftTours(shifts, regs, trainRows) {
   })
 }
 
+// Sent tåg till Malmö C får en extra minut: Trafikverket klockar ankomsten en bit före plattformen (Magnus 2027-01-01).
+// Bara Malmö och bara när tåget är sent. Motiveringen har kvar tågets verkliga försening.
+export const EXTRA_AT = { MC: 1 }
+
 // Förslag: [{ key, day, train, delay, kind, start, end, minutes, shift, reason }]. reason = orsaken enligt Trafikverket. existing = befintlig övertid (för att inte föreslå samma igen).
 export function trainSuggestions(tours, existing = [], dismissed = []) {
   const taken = new Set(existing.map((o) => new Date(o.starts_at).getTime()))
@@ -39,12 +43,12 @@ export function trainSuggestions(tours, existing = [], dismissed = []) {
     if (!t.plan) continue
     const delays = Object.fromEntries(t.trains.filter((x) => x.delay > 0).map((x) => [x.train, x.delay]))
     if (!Object.keys(delays).length) continue
-    for (const x of delayOvertime(t.plan, t.day, delays)) {
+    for (const x of delayOvertime(t.plan, t.day, delays, EXTRA_AT)) {
       const start = at(t.day, x.from), end = at(t.day, x.to)
       const key = `${t.day}|${x.train}|${x.from}`
       if (taken.has(start.getTime()) || skip.has(key)) continue
       const reason = t.trains.find((y) => y.train === x.train)?.row?.reason || null
-      out.push({ key, day: t.day, train: x.train, delay: x.delay, kind: x.kind, start, end, minutes: x.to - x.from, kvartsMin: x.kvarts || 0, shift: t.shift, reason })
+      out.push({ key, day: t.day, train: x.train, delay: x.delay, kind: x.kind, start, end, minutes: x.to - x.from, kvartsMin: x.kvarts || 0, extra: x.extra || 0, shift: t.shift, reason })
     }
   }
   return out.sort((a, b) => b.start - a.start)

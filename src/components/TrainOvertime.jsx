@@ -37,6 +37,7 @@ export function TrainSuggestions({ me, regRows, reloadRegs, suggestions, ot, s, 
         <span className="muted small">{prettyDay(x.day)} · {hm(x.start)}–{hm(x.end)} {KIND_LABEL[x.kind] || x.kind} · {fmtH(x.minutes)}</span>
         <input aria-label={`Orsak till att tåg ${x.train} var sent`} placeholder="Orsak, t.ex. signalfel i Hässleholm" value={reasonOf(x)} onChange={(e) => setReasons({ ...reasons, [x.key]: e.target.value })} />
         {!reasonOf(x).trim() && <span className="muted small">Skriv orsaken, den blir motiveringen i IVU.</span>}
+        {!!x.extra && <span className="muted small">+{x.extra} min i Malmö: tåget klockas före plattformen, arbetet räknas tills dörrarna är frilagda.</span>}
         {x.kind.includes('kvartstid') && <span className="muted small">{x.kvartsMin} min i kvartstid ger övertid för ¾, eftersom kvartstiden redan är betald med ¼.</span>}
         <div className="row"><button className="primary grow" onClick={() => add(x)}>Lägg till</button><button onClick={() => dismiss(x)}>Nej</button></div>
       </div>
