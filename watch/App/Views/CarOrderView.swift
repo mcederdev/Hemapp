@@ -43,7 +43,7 @@ struct CarOrderPage: View {
     var leg: Leg
 
     var body: some View {
-        let boarding = BreakLogic.boarding(leg)
+        let boarding = CarOrder.boarding(leg)
         let minimal = model.face == .minimal
         VStack(alignment: .leading, spacing: 6) {
             Text("Vagnsordning")
@@ -55,10 +55,10 @@ struct CarOrderPage: View {
             CarOrderStrip(order: leg.carOrder ?? "", height: 30, label: false)
                 .frame(maxWidth: .infinity)
             Text("Främsta vagnen först, i färdriktningen").font(.caption2).foregroundStyle(.secondary)
-                .lineLimit(2).minimumScaleFactor(0.8)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HStack {
-                Text("\(leg.fromName ?? "") \(Display.time(boarding.time))").lineLimit(1).minimumScaleFactor(0.7)
+                Text("\(boarding.name ?? "") \(Display.time(boarding.time))").lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 2)
                 if let track = boarding.track { Text("Spår \(track)").fontWeight(.semibold).fixedSize() }
             }

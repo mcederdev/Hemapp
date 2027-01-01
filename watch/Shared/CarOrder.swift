@@ -21,4 +21,14 @@ enum CarOrder {
         let name = { (x: String) in Int(x) != nil ? "vagn \(x)" : x.lowercased() }
         return "Vagnsordning, främst \(name(first))" + (c.count > 1 ? ", sedan " + c.dropFirst().joined(separator: ", ") : "")
     }
+
+    /// Där jag kliver på: stationen, avgångstiden och spåret. Utan matchande station: tågets nästa avgång.
+    static func boarding(_ leg: Leg) -> (name: String?, time: Date?, track: String?) {
+        let all = (leg.status?.passedStops ?? []) + (leg.status?.stops ?? [])
+        let delay = TimeInterval(max(0, leg.status?.delayMinutes ?? 0) * 60)
+        let stop = all.first { $0.signature == leg.fromSig } ?? (leg.status?.state == .notDeparted ? leg.status?.next : nil)
+        guard let stop else { return (leg.fromName, leg.dep, nil) }
+        let time = stop.departure?.estimated ?? stop.departure?.planned?.addingTimeInterval(delay) ?? leg.dep
+        return (stop.name, time, stop.track)
+    }
 }

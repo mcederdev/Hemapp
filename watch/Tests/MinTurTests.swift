@@ -374,6 +374,9 @@ final class FaceTests: XCTestCase {
         s.state = .notDeparted
         var first = leg; first.status = s
         XCTAssertTrue(CarOrder.showsFirstPage(first, index: 0))
+        // Utan matchande station: tågets nästa avgång (namn och spår därifrån)
+        XCTAssertEqual(CarOrder.boarding(first).name, s.next?.name)
+        XCTAssertEqual(CarOrder.boarding(first).track, s.next?.track)
         XCTAssertFalse(CarOrder.showsFirstPage(first, index: 1))
         first.status?.state = .running
         XCTAssertFalse(CarOrder.showsFirstPage(first, index: 0))
