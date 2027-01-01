@@ -4,6 +4,7 @@ import { MemberTag } from './MemberPicker'
 import EventRow from './EventRow'
 import Sheet from './Sheet'
 import { EventOvertime } from './Overtime'
+import TourSwap from './TourSwap'
 import { guessCategory } from '../lib/categories'
 import { useNow } from '../lib/useNow'
 import { shows } from '../lib/menu'
@@ -11,7 +12,7 @@ import { shows } from '../lib/menu'
 const PX = 46 // pixlar per timme
 
 // Dagvy med en kolumn per person, händelser som block i rätt höjd
-export default function DayColumns({ occ, day, members, onRemove, onEdit, onVab, onSick, me, badgeFor, householdId, rules }) {
+export default function DayColumns({ occ, day, members, onRemove, onEdit, onVab, onSick, me, badgeFor, householdId, rules, events }) {
   const [open, setOpen] = useState(null)
   const now = useNow()
   const d0 = new Date(day); d0.setHours(0, 0, 0, 0)
@@ -94,6 +95,9 @@ export default function DayColumns({ occ, day, members, onRemove, onEdit, onVab,
           <ul className="list"><EventRow occ={open} day={day} byId={byId} badge={badgeFor?.(open, day)} /></ul>
           {householdId && shows('finance.overtime') && open.member_id === me?.id && !open.all_day && (open.category || guessCategory(open.title, rules || [])) === 'jobb' && <EventOvertime key={open.key} occ={open} householdId={householdId} me={me} />}
           <div className="stack">
+            {events && householdId && open.member_id === me?.id && !open.all_day && !open.rrule && (open.category || guessCategory(open.title, rules || [])) === 'jobb' && (
+              <TourSwap key={open.key} occ={open} events={events} householdId={householdId} me={me} onSwapped={() => setOpen(null)} />
+            )}
             {onVab && byId[open.member_id]?.role === 'child' && <button className="primary" onClick={() => { const o = open; setOpen(null); onVab(o) }}>🤒 {byId[open.member_id].name} är sjuk – VAB</button>}
             {onSick && byId[open.member_id] && byId[open.member_id].role !== 'child' && !open.all_day && <button onClick={() => { const o = open; setOpen(null); onSick(o) }}>🤒 {open.member_id === me?.id ? 'Jag är sjuk' : `${byId[open.member_id].name} är sjuk`}</button>}
             {onEdit && <button onClick={() => { const o = open; setOpen(null); onEdit(o) }}>✎ Ändra händelsen</button>}
