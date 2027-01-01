@@ -254,7 +254,7 @@ private func bigLight(_ text: String) -> some View {
             .contentTransition(.numericText(countsDown: true))
             .frame(width: g.size.width, height: size * 1.3)
             // Siffrans överkant mot ytans överkant: teckenraden har annars luft ovanför siffrorna
-            .position(x: g.size.width / 2, y: size * 0.355 + 3)
+            .position(x: g.size.width / 2, y: size * 0.355 - 3)   // uppmätt: siffran börjar då lika nära klockslaget som de andra urtavlorna
     }
 }
 
@@ -297,19 +297,17 @@ struct MinimalStation: View {
             Group {
                 switch moment.phase {
                 case .due, .now: bigLight("Nu")
-                case .overdue: BigTimer(target: moment.target, up: true, size: 72, weight: .light, design: .default)
-                        .foregroundStyle(.red).frame(maxWidth: .infinity, maxHeight: .infinity)
-                default: BigTimer(target: moment.target, size: 72, weight: .light, design: .default)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .overdue: timer(up: true).foregroundStyle(.red)
+                default: timer(up: false)
                 }
             }
             if let word = FaceLogic.sideWord(side) {
-                Text(word).font(.title3.weight(.semibold))
+                Text(word).font(.largeTitle.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
                 Text([moment.stop.name, moment.stop.track.map { "spår \($0)" }].compactMap { $0 }.joined(separator: ", "))
                     .font(.callout).foregroundStyle(moment.stop.isTrackChanged ? .orange : .secondary)
                     .lineLimit(1).minimumScaleFactor(0.6)
             } else {
-                Text(moment.stop.name).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(moment.stop.name).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
                 if let track = moment.stop.track {
                     Text("\(moment.stop.isTrackChanged ? "Nytt spår" : "Spår") \(track)").font(.callout)
                         .foregroundStyle(moment.stop.isTrackChanged ? .orange : .secondary)
@@ -322,6 +320,13 @@ struct MinimalStation: View {
         .overlay(alignment: .leading) { if side == "V" || side == "B" { light } }
         .overlay(alignment: .trailing) { if side == "H" || side == "B" { light } }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Överst i ytan. Teckenraden har cirka 20 punkter luft ovanför siffrorna, därför flyttas den upp.
+    private func timer(up: Bool) -> some View {
+        BigTimer(target: moment.target, up: up, size: 80, weight: .light, design: .default)
+            .offset(y: -14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var light: some View {
