@@ -3,6 +3,9 @@ import { describe, it, expect, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 
+// Fast datum: passen ligger den 2:a, så testet föll de första dagarna i varje månad (passen låg i framtiden)
+vi.useFakeTimers({ toFake: ['Date'] })
+vi.setSystemTime(new Date('2026-06-15T12:00:00'))
 const now = new Date()
 const DAY = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-02`
 const tables = {
