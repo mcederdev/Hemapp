@@ -9,7 +9,7 @@
 //  4. En större störning längre fram på sträckan som tåget hinner fram till (status.disruptions, major).
 // Varje notis har en nyckel så att den bara skickas en gång.
 
-import { servedRows } from './live.js'
+import { servedRows, trackOf } from './live.js'
 
 const MIN = 60_000
 const T = (s) => (s ? Date.parse(s) : NaN)
@@ -123,7 +123,7 @@ export function pushAlerts(run, status, opts = {}) {
       const left = Math.round((eta - now) / MIN)
       if (!fire || left < 1 || left > 15) continue
       const dep = rows.find((r) => r.LocationSignature === arr.LocationSignature && !isArrival(r) && plannedOf(r) >= planned)
-      const track = arr.TrackAtLocation || dep?.TrackAtLocation
+      const track = trackOf(arr) || (dep && !dep.Canceled ? trackOf(dep) : null)
       const stop = status.stops?.find((s) => s.signature === arr.LocationSignature)
       const exchange = stop?.exchange
       const short = stop?.platform?.short ? `kort plattform ${stop.platform.length} m` : null
@@ -150,7 +150,7 @@ export function pushAlerts(run, status, opts = {}) {
 
   // 2. Nytt spår vid ett uppehåll som är kvar (också där jag stiger på)
   for (const r of mine) {
-    const track = r.TrackAtLocation
+    const track = trackOf(r)
     if (!track || Number.isFinite(actualOf(r)) || r.Canceled) continue
     const k = `${r.LocationSignature}|${r.ActivityType}`
     const before = memory.tracks[k]

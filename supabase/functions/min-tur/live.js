@@ -26,6 +26,11 @@ const TRACK_CHANGE = /^spårändr/i
 const NOT_CAUSE = /^(spårändr|buss|hpl|ne term|kort tåg|kortare tåg|vagn|ej |ingen |prel|inställ|servering|bistro|obokad|extratåg|tåget går|avgår|ankommer|byte|plattform|reserverade|plats)/i
 const descriptions = (r) => (r.Deviation || []).map((d) => d?.Description).filter(Boolean)
 export const trackChanged = (r) => descriptions(r).some((d) => TRACK_CHANGE.test(d))
+/** Spåret på en rad, eller null. Trafikverket skriver "X" när det inte finns något spår, t.ex. på en inställd avgång. */
+export const trackOf = (r) => {
+  const t = String(r?.TrackAtLocation ?? '').trim()
+  return t && !/^[x\-–?]$/i.test(t) ? t : null
+}
 const causes = (r) => descriptions(r).filter((d) => !NOT_CAUSE.test(d))
 
 /** "POINT (13.0 55.6)" → { lon, lat } */
@@ -126,7 +131,10 @@ function stopsOf(rows, name) {
     const part = { planned: iso(plannedOf(r)), estimated: iso(estimatedOf(r)), actual: iso(actualOf(r)), technical: iso(technicalOf(r)), canceled: !!r.Canceled }
     if (last && last.signature === r.LocationSignature && !isArrival(r) && !last.departure) {
       last.departure = part
-      if (r.TrackAtLocation) last.track = r.TrackAtLocation
+      // Avgångens spår gäller, utom när avgången är inställd och ankomsten redan har ett spår
+      // (539 i Malmö 2027-01-01: ankomst spår 6, inställd avgång mot Köpenhamn med spår "X")
+      const t = trackOf(r)
+      if (t && !(r.Canceled && last.track)) last.track = t
       last.trackChanged = last.trackChanged || trackChanged(r)
       last.canceled = last.canceled && !!r.Canceled
       last.rows.push(r)
@@ -135,7 +143,7 @@ function stopsOf(rows, name) {
     out.push({
       signature: r.LocationSignature, name: name(r.LocationSignature),
       arrival: isArrival(r) ? part : null, departure: isArrival(r) ? null : part,
-      track: r.TrackAtLocation || null, trackChanged: trackChanged(r), canceled: !!r.Canceled, rows: [r]
+      track: trackOf(r), trackChanged: trackChanged(r), canceled: !!r.Canceled, rows: [r]
     })
   }
   out.forEach((s, i) => {
