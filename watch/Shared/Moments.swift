@@ -12,6 +12,11 @@ enum BreakLogic {
         breaks?.first { ($0.showFrom ?? $0.start) <= now && now < $0.leaveAt }
     }
 
+    /// Det korta ordet på klockans rad
+    static func label(_ b: Break, now: Date = .now) -> String {
+        isSoon(b, now: now) ? "Dags att gå" : (b.kind == "disp" ? "Disp" : "Rast")
+    }
+
     static func isSoon(_ b: Break, now: Date = .now) -> Bool { b.leaveAt.timeIntervalSince(now) <= soon }
 
     /// Tåget i turen vars kort visar rasten: nästa tåg, eller det pågående när nästa tåg inte finns i listan (8xxxx)

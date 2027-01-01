@@ -15,21 +15,20 @@ struct FaceSceneView: View {
     var face: WatchFace
     var scene: FaceScene
     var now: Date
-    var showTitle = true      // av när tågnumret redan står uppe bredvid klockan (följt tåg)
 
     var body: some View {
         switch (face, scene) {
         case (_, .station(let m, _)) where m.phase == .final:
             FinalCountdown(moment: m)
-        case (.instrument, .trip(let s, let t)): InstrumentTrip(status: s, target: t, now: now, showTitle: showTitle)
+        case (.instrument, .trip(let s, let t)): InstrumentTrip(status: s, target: t, now: now)
         case (.instrument, .station(let m, let s)): InstrumentStation(moment: m, status: s)
         case (.instrument, .rest(let b, let leg)): InstrumentBreak(rest: b, leg: leg, now: now)
         case (.minimal, .trip(let s, let t)): MinimalTrip(status: s, target: t, now: now)
         case (.minimal, .station(let m, _)): MinimalStation(moment: m)
         case (.minimal, .rest(let b, let leg)): MinimalBreak(rest: b, leg: leg, now: now)
         case (.standard, .trip(let s, _)):
-            VStack(alignment: .leading, spacing: 4) { StatusBody(status: s, showTitle: showTitle); AheadView(status: s) }
-        case (.standard, .station(let m, let s)): StationView(moment: m, status: s, showTitle: showTitle)
+            VStack(alignment: .leading, spacing: 4) { StatusBody(status: s); AheadView(status: s) }
+        case (.standard, .station(let m, let s)): StationView(moment: m, status: s)
         case (.standard, .rest(let b, let leg)): BreakView(rest: b, leg: leg, now: now)
         }
     }
@@ -62,31 +61,36 @@ struct Dial: View {
     }
 }
 
-/// Mätaren med text i mitten: rubrik, stor siffra, enhet och en rad under
+/// Mätaren med text i mitten: rubrik, stor siffra, enhet och en rad under.
+/// Ringen ligger överst och är så stor som ytan och hörntexterna tillåter.
 private struct DialStack<Below: View>: View {
     var lit: Int
     var color: Color = .orange
     var title: String
     var number: String
     var unit: String
+    var corner: CGSize        // plats som texterna i de nedre hörnen behöver
     @ViewBuilder var below: Below
 
     var body: some View {
-        ZStack {
-            // Lite luft runt ringen: texterna i hörnen och kronans rullningsindikator ska inte ligga på strecken
-            Dial(lit: lit, color: color).padding(10)
-            VStack(spacing: -2) {
-                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-                Text(number)
-                    .font(.system(size: 44, weight: .semibold, design: .rounded)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .contentTransition(.numericText(countsDown: true))
-                Text(unit).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
-                below
+        GeometryReader { g in
+            let r = FaceLogic.dialRadius(in: g.size, corner: corner)
+            ZStack {
+                Dial(lit: lit, color: color)
+                VStack(spacing: -2) {
+                    Text(title).font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(number)
+                        .font(.system(size: max(10, r * 0.64), weight: .semibold, design: .rounded)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .contentTransition(.numericText(countsDown: true))
+                    Text(unit).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                    below
+                }
+                .frame(width: r * 1.35)   // innanför strecken
             }
-            .padding(.horizontal, 22)   // innanför strecken
+            .frame(width: r * 2, height: r * 2)
+            .position(x: g.size.width / 2, y: r)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -94,41 +98,42 @@ struct InstrumentTrip: View {
     var status: TrainStatus
     var target: FaceLogic.Target
     var now: Date
-    var showTitle = true      // i turen står tågnumret på klockans rad, då ryms en större mätare
 
     var body: some View {
         let m = FaceLogic.minutesLeft(to: target.time, now: now)
-        VStack(spacing: 0) {
-            if showTitle {
-                HStack { Text(status.train).font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(.orange); Spacer(minLength: 0) }
+        let changed = target.stop.isTrackChanged
+        DialStack(lit: FaceLogic.litTicks(m), title: target.stop.name, number: FaceLogic.bigNumber(m),
+                  unit: target.stop.exchangeText ?? (target.isDeparture ? "min till avgång" : "minuter"),
+                  corner: CGSize(width: 60, height: changed ? 33 : 17)) {
+            if let d = FaceLogic.delayShort(status.delayMinutes) {
+                Text(d).font(.footnote.weight(.bold).monospacedDigit()).foregroundStyle(status.delayMinutes > 0 ? .red : .green)
             }
-            DialStack(lit: FaceLogic.litTicks(m), title: target.stop.name, number: FaceLogic.bigNumber(m),
-                      unit: target.stop.exchangeText ?? (target.isDeparture ? "min till avgång" : "minuter")) {
-                if let d = FaceLogic.delayShort(status.delayMinutes) {
-                    Text(d).font(.footnote.weight(.bold).monospacedDigit()).foregroundStyle(status.delayMinutes > 0 ? .red : .green)
-                }
+        }
+        // Spår och sida i hörnen nedanför ringen
+        .overlay(alignment: .bottomLeading) {
+            if let track = target.stop.track {
+                Text(changed ? "Nytt spår\n\(track)" : "Spår \(track)")
+                    .foregroundStyle(changed ? .orange : .primary)
+                    .font(.footnote.weight(.semibold)).lineLimit(changed ? 2 : 1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: 52, alignment: .leading)
+                    .padding(.leading, 8)   // fri från klockans rundade hörn
             }
-            // Spår och sida i hörnen nedanför ringen, där den inte når
-            .overlay(alignment: .bottomLeading) {
-                if let track = target.stop.track {
-                    Text("\(target.stop.isTrackChanged ? "Nytt spår" : "Spår") \(track)")
-                        .foregroundStyle(target.stop.isTrackChanged ? .orange : .primary)
-                        .font(.footnote.weight(.semibold)).lineLimit(2).frame(maxWidth: 52, alignment: .leading)
-                }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let side = target.stop.sideText {
+                Text(side).font(.footnote.weight(.bold)).lineLimit(1).padding(.trailing, 8)
             }
-            .overlay(alignment: .bottomTrailing) {
-                if let side = target.stop.sideText { Text(side).font(.footnote.weight(.bold)) }
-            }
-            .overlay(alignment: .topLeading) {
-                if Display.warning(status) != nil {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
-                        .accessibilityLabel("Störning längre fram")
-                }
+        }
+        .overlay(alignment: .topLeading) {
+            if Display.warning(status) != nil {
+                Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
+                    .padding(.leading, 4)
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(target.stop.name) om \(m) minuter, \(Display.delayText(status.delayMinutes))"
-                            + (target.stop.track.map { ", spår \($0)" } ?? "") + target.stop.sideLabel)
+                            + (target.stop.track.map { changed ? ", nytt spår \($0)" : ", spår \($0)" } ?? "") + target.stop.sideLabel
+                            + (Display.warning(status).map { ", störning längre fram: \($0.title)" } ?? ""))
     }
 }
 
@@ -206,7 +211,7 @@ struct InstrumentBreak: View {
         let m = FaceLogic.minutesLeft(to: rest.leaveAt, now: now)
         let soon = BreakLogic.isSoon(rest, now: now)
         DialStack(lit: FaceLogic.litTicks(m), title: "Gå \(Display.time(rest.leaveAt))",
-                  number: FaceLogic.bigNumber(m), unit: soon ? "Dags att gå" : (rest.kind == "disp" ? "min disp" : "min rast")) {
+                  number: FaceLogic.bigNumber(m), unit: "minuter", corner: CGSize(width: 54, height: 31)) {
             if let late = rest.lateMinutes, late > 0 {
                 Text("−\(late) min, sen").font(.caption2.weight(.semibold)).foregroundStyle(.red)
                     .lineLimit(1).minimumScaleFactor(0.7)
@@ -220,7 +225,8 @@ struct InstrumentBreak: View {
                 Text(Display.time(leg.flatMap { BreakLogic.boarding($0).time } ?? rest.nextDep))
                     .foregroundStyle(.secondary).monospacedDigit()
             }
-            .font(.footnote.weight(.semibold))
+            .font(.footnote.weight(.semibold)).lineLimit(1)
+            .padding(.leading, 8)
         }
         .overlay(alignment: .bottomTrailing) {
             if let s = leg?.status {
@@ -228,7 +234,8 @@ struct InstrumentBreak: View {
                     if s.state == .canceled { Text("Inställt").foregroundStyle(.red) }
                     else { Text(FaceLogic.delayShort(s.delayMinutes) ?? "I tid").foregroundStyle(s.delayMinutes > 0 ? .red : .primary) }
                 }
-                .font(.footnote.weight(.semibold))
+                .font(.footnote.weight(.semibold)).lineLimit(1)
+                .padding(.trailing, 8)
             }
         }
         .accessibilityElement(children: .combine)
@@ -237,13 +244,17 @@ struct InstrumentBreak: View {
 
 // MARK: - B. Avskalad
 
-/// Den stora tunna siffran
+/// Den stora tunna siffran. Fyller höjden som blir över ovanför raderna, smalnar av vid tre siffror.
 private func bigLight(_ text: String) -> some View {
-    Text(text)
-        .font(.system(size: 92, weight: .light)).monospacedDigit()
-        .lineLimit(1).minimumScaleFactor(0.4)
-        .contentTransition(.numericText(countsDown: true))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    GeometryReader { g in
+        let size = min(160, max(10, g.size.height * 1.1))
+        Text(text)
+            .font(.system(size: size, weight: .light)).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.3)
+            .contentTransition(.numericText(countsDown: true))
+            .frame(width: g.size.width, height: size * 1.3)
+            .position(x: g.size.width / 2, y: g.size.height / 2)
+    }
 }
 
 struct MinimalTrip: View {

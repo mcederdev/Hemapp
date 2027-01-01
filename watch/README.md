@@ -42,7 +42,7 @@ xcodebuild test -project MinTur.xcodeproj -scheme MinTur -destination 'platform=
 4. Under Inställningar på klockan finns **Koppla från klockan**.
 
 ## Skärmar
-- **Min tur**: ett tåg per skärm i turens ordning. Det pågående tåget väljs automatiskt, och kronan bläddrar. Knappen uppe till vänster visar hela turen.
+- **Min tur**: ett tåg per skärm i turens ordning. Det pågående tåget väljs automatiskt, och kronan bläddrar. Tågnumret står litet på klockans rad uppe till vänster (under rasten står det "Rast"), och där syns också varningen när uppgifterna är gamla. Korten börjar direkt under klockslaget. Hela turen finns under Annat tåg.
 - **Nu**: tågnummer och slutstation, var tåget är, försening, nästa uppehåll med tid och stort spårnummer. Ändrat spår visas i orange med texten "Nytt spår".
 - **Detaljer** (tryck på tåget): kommande uppehåll med spår, annonserad orsak och möjlig orsak.
 - **Urtavla** (svep åt höger, åt motsatt håll mot Annat tåg): välj hur Min tur ser ut. *Ordinarie* (som förut), *Instrument* (mätare där tända streck är minuterna kvar, fasta platser för spår, sida och försening, dörrsidan som ett block inför uppehållet) eller *Avskalad* (en stor siffra och högst två rader, ljuslinje på dörrsidan). Kronan bläddrar, tryck för att välja. Sista 30 sekunderna före avgång är den vita rutan i alla tre.

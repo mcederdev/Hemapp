@@ -6,24 +6,30 @@ struct TourPage: View {
 
     var body: some View {
         content
-            // Ingen rubrik, så att korten får mer plats. Klockslaget syns ändå uppe till höger.
+            // Tågnumret står litet på klockans rad, i samma läge för alla urtavlor och kort
+            .overlay { if let row = clockRow { row } }
+            // Ingen rubrik och ingen verktygsrad, så att korten börjar direkt under klockslaget.
             // Turens lista ligger på sida två (Annat tåg).
             .navigationTitle("")
+            .toolbar(clockRow == nil ? .automatic : .hidden, for: .navigationBar)
             .navigationDestination(for: Leg.self) { leg in DetailView(leg: leg) }
-            .toolbar {
-                // Följt tåg: tåg och slutstation uppe bredvid klockan, där inget scrollar in under
-                if model.follow != nil, let s = model.other {
-                    ToolbarItem(placement: .topBarLeading) { TrainPill(status: s) }
-                }
-            }
-            // Turens tåg: ingen verktygsrad alls, så att kortet börjar direkt under klockslaget.
-            // Tågnumret står litet på klockans rad (se NowCard).
-            .toolbar(model.follow == nil && model.tour?.trains.isEmpty == false ? .hidden : .automatic, for: .navigationBar)
+    }
+
+    /// Raden bredvid klockslaget för kortet som visas. Nil när inget kort visas (hämtar, ingen tur, fel).
+    private var clockRow: ClockRow? {
+        if model.follow != nil {
+            return model.other.map { ClockRow(train: $0.train, fetchedAt: $0.fetchedAt, error: model.otherError) }
+        }
+        guard let tour = model.tour, tour.state != .none else { return nil }
+        let current = tour.current.flatMap { tour.trains.indices.contains($0) ? tour.trains[$0] : nil }
+        guard let leg = tour.trains.first(where: { $0.id == model.selection }) ?? current ?? tour.trains.first else { return nil }
+        return ClockRow(train: leg.train, breaks: (tour.breaks ?? []).filter { BreakLogic.host($0, in: tour) == leg.id },
+                        fetchedAt: leg.status?.fetchedAt ?? tour.fetchedAt, error: model.error)
     }
 
     @ViewBuilder private var content: some View {
-        if let nr = model.follow {
-            FollowedTrainView(number: nr)
+        if model.follow != nil {
+            FollowedTrainView()
         } else if let tour = model.tour {
             switch tour.state {
             case .none:
@@ -48,7 +54,6 @@ struct TourPage: View {
                 NavigationLink(value: leg) {
                     let breaks = (tour.breaks ?? []).filter { BreakLogic.host($0, in: tour) == leg.id }
                     NowCard(leg: leg, index: i, count: tour.trains.count, tourDone: tour.state == .done,
-                            fetchedAt: tour.fetchedAt, error: model.error,
                             breaks: breaks, breakLeg: breaks.contains { $0.next == leg.id } ? leg : nil)
                 }
                 .buttonStyle(.plain)
@@ -56,6 +61,34 @@ struct TourPage: View {
             }
         }
         .tabViewStyle(.verticalPage)
+    }
+}
+
+/// Klockans rad, uppe till vänster: litet tågnummer (eller "Rast"), och en varning när uppgifterna är gamla.
+/// Ligger stilla som klockslaget när man bläddrar mellan korten.
+private struct ClockRow: View {
+    var train: String
+    var breaks: [Break] = []
+    var fetchedAt: Date?
+    var error: FetchError?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let rest = BreakLogic.current(breaks, now: context.date)
+            HStack(spacing: 5) {
+                Text(rest.map { BreakLogic.label($0, now: context.date) } ?? train)
+                    .font(.footnote.weight(.bold).monospacedDigit()).foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .accessibilityLabel(rest.map { BreakLogic.label($0, now: context.date) } ?? "Tåg \(train)")
+                FreshnessLine(fetchedAt: fetchedAt, error: error, compact: true).fixedSize()
+            }
+            .frame(height: ClockArea.center * 2)   // mitt i nivå med klockslaget
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(.leading, 20)    // innanför skärmens rundade hörn
+        .padding(.trailing, 72)   // fri från klockslaget
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
     }
 }
 
@@ -112,44 +145,20 @@ struct NoTourView: View {
     }
 }
 
-/// Ett tåg jag valt att följa. Ersätter turen på huvudsidan tills jag slutar följa det.
+/// Ett tåg jag valt att följa. Ersätter turen på huvudsidan tills jag slutar följa det. Samma kort som i turen.
 struct FollowedTrainView: View {
     @Environment(AppModel.self) private var model
-    var number: String
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                if let s = model.other {
-                    NavigationLink { DetailView(status: s) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                if let m = StationLogic.moment(s, now: context.date) {
-                                    FaceSceneView(face: model.face, scene: .station(m, s), now: context.date, showTitle: false)
-                                        .frame(minHeight: model.face == .standard ? nil : 170)
-                                } else if model.face != .standard, let t = FaceLogic.target(s) {
-                                    FaceSceneView(face: model.face, scene: .trip(s, t), now: context.date, showTitle: false)
-                                        .frame(height: 170)
-                                } else {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        StatusBody(status: s, showTitle: false)
-                                        AheadView(status: s)
-                                    }
-                                }
-                            }
-                            FreshnessLine(fetchedAt: s.fetchedAt, error: model.otherError)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                } else if let e = model.otherError {
-                    MessageView(icon: "exclamationmark.triangle", title: e.text, text: "Försöker igen var 15:e sekund.")
-                } else {
-                    LoadingView()
-                }
+        if let s = model.other {
+            NavigationLink { DetailView(status: s) } label: {
+                NowCard(leg: Leg(train: s.train, date: s.date, status: s))
             }
-            .padding(.horizontal, 2)
+            .buttonStyle(.plain)
+        } else if let e = model.otherError {
+            MessageView(icon: "exclamationmark.triangle", title: e.text, text: "Försöker igen var 15:e sekund.")
+        } else {
+            LoadingView()
         }
     }
 }

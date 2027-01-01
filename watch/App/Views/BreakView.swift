@@ -9,8 +9,6 @@ struct BreakView: View {
     var body: some View {
         let soon = BreakLogic.isSoon(rest, now: now)
         VStack(alignment: .leading, spacing: 2) {
-            Text(soon ? "Dags att gå" : (rest.kind == "disp" ? "Disp" : "Rast"))
-                .font(.headline).foregroundStyle(.orange)
             Text(soon ? "Gå om" : (rest.kind == "disp" ? "Kvar" : "Kvar av rasten"))
                 .font(.caption2).foregroundStyle(.secondary)
             BigTimer(target: rest.leaveAt).foregroundStyle(soon ? .orange : .green)

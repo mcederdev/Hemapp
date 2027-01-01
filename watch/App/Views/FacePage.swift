@@ -73,7 +73,7 @@ struct FacePreview: View {
         TimelineView(.periodic(from: .now, by: 3)) { context in
             let i = Int(context.date.timeIntervalSince1970 / 3) % 3
             VStack(spacing: 2) {
-                FaceSceneView(face: face, scene: Self.scene(i, now: context.date), now: context.date, showTitle: false)
+                FaceSceneView(face: face, scene: Self.scene(i, now: context.date), now: context.date)
                     .frame(width: Self.size.width, height: Self.size.height)
                     .scaleEffect(scale)
                     .frame(width: Self.size.width * scale, height: Self.size.height * scale)
