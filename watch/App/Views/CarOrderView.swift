@@ -52,6 +52,6 @@ struct CarOrderPage: View {
             .padding(.bottom, 4)
         }
         .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .startsBelowClock()
     }
 }

@@ -8,8 +8,6 @@ struct NowCard: View {
     var index = 0
     var count = 1
     var tourDone = false
-    var fetchedAt: Date?
-    var error: FetchError?
     var breaks: [Break] = []     // raster som visas i det här kortet
     var breakLeg: Leg?           // nästa tåg efter rasten
 
@@ -43,7 +41,6 @@ struct NowCard: View {
                 // Tågets slutstation med beräknad ankomst, samma rad som för ett följt tåg
                 AheadView(status: s)
             } else {
-                Text(leg.train).font(.title3.weight(.bold))
                 Text("Hittades inte hos Trafikverket").font(.footnote).foregroundStyle(.orange)
                 Text("\(Display.time(leg.dep)) \(leg.fromName ?? "") → \(leg.toName ?? "")")
                     .font(.footnote).foregroundStyle(.secondary)
@@ -52,32 +49,22 @@ struct NowCard: View {
         }
     }
 
+    // Tågnumret, och varningen för gamla uppgifter, står på klockans rad (ClockRow i TourPage)
     private func frame(@ViewBuilder _ content: () -> some View) -> some View {
         content()
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // Gamla uppgifter / inget nät: uppe till höger på raden med tågnumret, där det är tomt.
-        // Längst ner krockar raden med sidprickarna och klockans rundade hörn.
-        .overlay(alignment: .topTrailing) {
-            FreshnessLine(fetchedAt: leg.status?.fetchedAt ?? fetchedAt, error: error, compact: true)
-                .fixedSize()
-                .padding(.top, 6)
-                .padding(.trailing, 12)   // fri från kronans sidprickar
-        }
-        .padding(.horizontal, 2)
-        .contentShape(Rectangle())
+            .padding(.horizontal, 2)
+            .startsBelowClock()
+            .contentShape(Rectangle())
     }
 }
 
 /// Själva tåget, används både i turen och för ett annat tåg
 struct StatusBody: View {
     var status: TrainStatus
-    var showTitle = true      // av när raden står uppe bredvid klockan (följt tåg)
     @Environment(\.isLuminanceReduced) private var dimmed
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // Tåg och slutstation på en rad, liten och markerad (rubriken ovanför upprepar inte tågnumret)
-            if showTitle { TrainPill(status: status) }
             Text(Display.headline(status))
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             let countdown = Display.countdown(status)
@@ -209,19 +196,5 @@ struct CountdownView: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// Tåg och slutstation på en rad, liten och markerad
-struct TrainPill: View {
-    var status: TrainStatus
-
-    var body: some View {
-        // Bara tågnumret: slutstationen tog för mycket plats bredvid klockslaget
-        Text(status.train)
-            .font(.headline.weight(.bold).monospacedDigit()).foregroundStyle(.black)
-            .lineLimit(1).minimumScaleFactor(0.7)
-            .padding(.horizontal, 9).padding(.vertical, 2)
-            .background(Capsule().fill(.orange))
     }
 }

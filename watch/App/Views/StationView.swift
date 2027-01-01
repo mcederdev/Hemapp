@@ -5,11 +5,9 @@ import WatchKit
 struct StationView: View {
     var moment: StationMoment
     var status: TrainStatus
-    var showTitle = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if showTitle { TrainPill(status: status) }
             if moment.phase == .final {
                 FinalCountdown(moment: moment)
             } else {
