@@ -111,10 +111,7 @@ struct PrimaryBox: View {
                 Text(primary.stop.name).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
                 TimesView(time: primary.time, small: true)
                 if let x = primary.stop.exchangeText { Text(x).font(.caption2).foregroundStyle(.cyan).lineLimit(1).minimumScaleFactor(0.7) }
-                // Kort plattform står på farthens plats (SpeedSlot); här bara när tåglängden saknas
-                if !primary.stop.isShortPlatform, let u = primary.stop.platformUnknownText {
-                    Text(u).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
-                }
+                // Ingen plattformslängd här (Magnus): kort plattform visas bara som röd "Plf:" på farthens plats
             }
             .layoutPriority(1)   // station och tider går före spårrubriken på små klockor
             Spacer(minLength: 2)
