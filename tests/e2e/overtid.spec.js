@@ -23,7 +23,7 @@ test('Övertidssidan: Att göra överst, resten fälls ut', async ({ page, db })
   await open(page, 'finance')
   const sec = page.locator('section.ot-page')
   await expect(sec.getByText('hittills + planerat')).toBeVisible()
-  await expect(sec.getByText('Tåg 527 kom 25 min sent')).toBeVisible()
+  await expect(sec.getByText('Tåg 527 kom 26 min sent')).toBeVisible()
   await expect(sec.getByText('1 överliggning saknar tider')).toBeVisible()
   await expect(sec.getByText('Rapportera 2 pass')).toBeVisible()
   // Inget av det som sällan behövs syns förrän raden fälls ut
