@@ -163,7 +163,7 @@ enum Display {
         return "\(v) km/h"
     }
 
-    /// Varningen för kort plattform vid nästa uppehåll, på farthens plats: "Kort 177 m". Bara på väg dit.
+    /// Varningen för kort plattform vid nästa uppehåll, på farthens plats: "Plf: 177m". Bara på väg dit.
     static func platformWarning(_ s: TrainStatus) -> String? {
         guard s.state == .running else { return nil }
         return s.next?.shortPlatformCompact

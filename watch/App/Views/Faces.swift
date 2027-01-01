@@ -86,8 +86,7 @@ private struct DialStack<Below: View>: View {
                         .contentTransition(.numericText(countsDown: true))
                     Group {
                         if unitIsWarning {
-                            Label(unit, systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption2.weight(.bold)).foregroundStyle(.red)
+                            Text(unit).font(.caption2.weight(.bold).monospacedDigit()).foregroundStyle(.red)
                         } else {
                             Text(unit).font(.caption2).foregroundStyle(.secondary)
                         }

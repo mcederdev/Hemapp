@@ -63,10 +63,10 @@ struct Stop: Codable, Hashable, Sendable {
         guard let p = platform, p.short == true, let t = p.train else { return nil }
         return "Kort plattform \(p.length) m · tåg \(t) m"
     }
-    /// Kort form för trånga urtavlor: "Kort 177 m"
+    /// Kort form för urtavlorna, röd: "Plf: 177m" (Magnus)
     var shortPlatformCompact: String? {
         guard let p = platform, p.short == true, p.train != nil else { return nil }
-        return "Kort \(p.length) m"
+        return "Plf: \(p.length)m"
     }
     /// Plattformens längd när tågets längd inte är känd: då varnar appen inte, utan visar att den saknas
     var platformUnknownText: String? {
