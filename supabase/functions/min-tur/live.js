@@ -520,6 +520,9 @@ export function trainStatus(run, position, ctx) {
     nextKind = 'arrival'
   }
   const here = state === 'at_station' ? stops.find((s) => s.rows.includes(last)) : null
+  // Vagnsordningen och tåglängden (meter, bara X2) vid nästa avgång, annars den senaste som fanns
+  const order = rest.map(carOrder).find(Boolean) || rows.map(carOrder).filter(Boolean).at(-1) || null
+  const length = trainLength(order)
 
   // Annonserad orsak: kommande uppehåll först, annars där den senast fanns
   let reasons = [...new Set(rest.flatMap(causes))]
@@ -551,6 +554,8 @@ export function trainStatus(run, position, ctx) {
     // Uppehåll som tåget redan har lämnat, i ordning (klockan visar dem gråa ovanför de kommande)
     passedStops: stops.filter((s) => !upcoming.includes(s)).map(publicStop),
     delayMinutes: delay,
+    ...(order ? { carOrder: order } : {}),
+    ...(length ? { length } : {}),
     partlyCanceled: !allCanceled && rows.some((r) => r.Canceled),
     // Tåget har lämnat sista stationen Trafikverket känner till (utlandet), så mer kommer inte
     beyondData: !rest.length && !!last && !isArrival(last) && state !== 'canceled',
@@ -659,8 +664,10 @@ export function legEnds(run, leg, stations) {
   }
   const dep = byTime('Avgang', leg.depLocal), arr = byTime('Ankomst', leg.arrLocal)
   const order = carOrder(dep)
+  const length = trainLength(order)
   return {
     ...(order ? { carOrder: order } : {}),
+    ...(length ? { length } : {}),
     fromSig: dep?.LocationSignature ?? null, toSig: arr?.LocationSignature ?? null,
     fromName: dep ? stations?.[dep.LocationSignature]?.name || dep.LocationSignature : lookup(leg.from),
     toName: arr ? stations?.[arr.LocationSignature]?.name || arr.LocationSignature : lookup(leg.to)

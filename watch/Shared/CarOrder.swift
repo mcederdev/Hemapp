@@ -22,6 +22,12 @@ enum CarOrder {
         return front == rear ? front : "\(rear) → \(front)"
     }
 
+    /// Tåglängden som Magnus vill ha den i rutan: "164m"
+    static func lengthText(_ meters: Int?) -> String? {
+        guard let meters, meters > 0 else { return nil }
+        return "\(meters)m"
+    }
+
     /// Uppläst text: "Vagnsordning, vagn 7 först, vagn 1 sist"
     static func spoken(_ order: String?) -> String {
         let numbers = cars(order).filter { Int($0) != nil }

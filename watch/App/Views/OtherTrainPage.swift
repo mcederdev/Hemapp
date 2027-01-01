@@ -9,6 +9,12 @@ struct OtherTrainPage: View {
         List {
             if let nr = model.follow {
                 Section {
+                    // Samma ruta som för turens tåg, med hela sträckan. Ett tryck visar tåget på huvudsidan.
+                    Button { model.page = .tour } label: {
+                        let s = model.other
+                        TrainBox(train: nr, status: s, time: s?.startsAt, from: s?.origin, to: s?.destination,
+                                 order: s?.carOrder, length: s?.length)
+                    }
                     Label("Följer \(nr) på huvudsidan", systemImage: "eye").font(.footnote)
                     Button { model.stopFollowing() } label: {
                         Label("Tillbaka till min tur", systemImage: "arrow.uturn.backward")

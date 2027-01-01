@@ -22,6 +22,52 @@ struct CarOrderStrip: View {
     }
 }
 
+/// Raden i tågrutan: vagnsordningen till vänster, tåglängden högerställd ("164m"). Tom när båda saknas.
+struct CarOrderLine: View {
+    var order: String?
+    var length: Int?
+
+    var body: some View {
+        let arrow = CarOrder.arrow(order)
+        let meters = CarOrder.lengthText(length)
+        if arrow != nil || meters != nil {
+            HStack(spacing: 4) {
+                if let order, arrow != nil { CarOrderStrip(order: order, height: 16) }
+                Spacer(minLength: 4)
+                if let meters {
+                    Text(meters).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize()
+                        .accessibilityLabel("Tåglängd \(length ?? 0) meter")
+                }
+            }
+        }
+    }
+}
+
+/// Rutan för ett tåg i listan på Annat tåg: nummer, läge, tid och sträcka, och vagnar med längd
+struct TrainBox: View {
+    var train: String
+    var status: TrainStatus?
+    var time: Date?
+    var from: String?
+    var to: String?
+    var order: String?
+    var length: Int?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(train).font(.headline)
+                Spacer()
+                if let status { StateDot(status: status) }
+            }
+            Text("\(Display.time(time)) \(from ?? "") → \(to ?? "")")
+                .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            CarOrderLine(order: order, length: length)
+        }
+    }
+}
+
 /// Egen sida under första tågets kort, bara innan tåget har gått: tåget, var jag kliver på och vagnsordningen stort
 struct CarOrderPage: View {
     @Environment(AppModel.self) private var model

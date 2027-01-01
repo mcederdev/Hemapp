@@ -678,4 +678,13 @@ describe('carOrder', () => {
     expect(carOrder({})).toBe(null)
     expect(carOrder(row('Bakre delen går till Hyllie.', 'TNA028'))).toBe(null)
   })
+  it('följt tåg får vagnsordning och längd från nästa avgång', () => {
+    const rows = run526().map((r, i) => (r.ActivityType === 'Avgang' && !r.TimeAtLocation ? { ...r, TrainComposition: row('Vagnsordning 7-6-5-4-3-1').TrainComposition } : r))
+    const s = trainStatus(pickRun(groupRuns(rows), {}), null, { stations, now: Date.parse('2026-12-28T05:00:00Z') })
+    expect(s.carOrder).toBe('7-6-5-4-3-1')
+    expect(s.length).toBe(164)
+    const none = trainStatus(pickRun(groupRuns(run526()), {}), null, { stations, now: Date.parse('2026-12-28T05:00:00Z') })
+    expect(none.carOrder).toBeUndefined()
+    expect(none.length).toBeUndefined()
+  })
 })
