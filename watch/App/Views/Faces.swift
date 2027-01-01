@@ -94,7 +94,7 @@ private struct DialStack<Below: View>: View {
                     }
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .id(unit)
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .opacity, removal: .identity))   // aldrig båda texterna samtidigt
                     below
                 }
                 .frame(width: r * 1.35)   // innanför strecken
