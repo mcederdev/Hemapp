@@ -390,6 +390,37 @@ final class FaceTests: XCTestCase {
         XCTAssertNil(FaceLogic.delayShort(0))
     }
 
+    /// Ringen ska fylla ytan men aldrig nå texterna i de nedre hörnen (46 mm, 42 mm och liten yta)
+    func testDialIsLargeButClearOfCornerTexts() {
+        for size in [CGSize(width: 204, height: 190), CGSize(width: 183, height: 170), CGSize(width: 183, height: 140)] {
+            for corner in [CGSize(width: 60, height: 17), CGSize(width: 60, height: 33), CGSize(width: 54, height: 31)] {
+                let r = FaceLogic.dialRadius(in: size, corner: corner)
+                let distance = hypot(size.width / 2 - corner.width, size.height - corner.height - r)
+                XCTAssertGreaterThanOrEqual(distance, r + 3.99)
+                XCTAssertLessThanOrEqual(r, size.width / 2 - 4)
+                XCTAssertLessThanOrEqual(r, size.height / 2)
+                XCTAssertGreaterThan(r, size.height * 0.39)
+            }
+        }
+        XCTAssertEqual(FaceLogic.dialRadius(in: CGSize(width: 204, height: 190)), 95)
+        XCTAssertEqual(FaceLogic.dialRadius(in: .zero), 0)
+    }
+
+    func testDigitFillsAreaButFitsWidth() {
+        let area = CGSize(width: 192, height: 125)
+        XCTAssertLessThanOrEqual(FaceLogic.digitSize("14", in: area) * 1.3, area.width + 0.01)
+        XCTAssertEqual(FaceLogic.digitSize("9", in: area), 125 / 0.74, accuracy: 0.01)   // en siffra begränsas av höjden
+        XCTAssertGreaterThan(FaceLogic.digitSize("14", in: area), FaceLogic.digitSize("1:05", in: area))
+    }
+
+    func testBreakLabelOnClockRow() {
+        var b = Break(kind: "rast", start: now, leaveAt: now.addingTimeInterval(20 * 60), next: "x", nextTrain: "529")
+        XCTAssertEqual(BreakLogic.label(b, now: now), "Rast")
+        XCTAssertEqual(BreakLogic.label(b, now: now.addingTimeInterval(16 * 60)), "Dags att gå")
+        b.kind = "disp"
+        XCTAssertEqual(BreakLogic.label(b, now: now), "Disp")
+    }
+
     func testCarOrder() throws {
         XCTAssertEqual(CarOrder.cars("7-6-5-4-3-1"), ["7", "6", "5", "4", "3", "1"])
         XCTAssertEqual(CarOrder.cars("Lok-9-8"), ["Lok", "9", "8"])

@@ -1,4 +1,22 @@
 import SwiftUI
+import WatchKit
+
+/// Var klockslaget uppe till höger sitter, som del av skärmens höjd. Uppmätt i simulatorn på 42 och 46 mm.
+@MainActor enum ClockArea {
+    private static let screen = WKInterfaceDevice.current().screenBounds.height
+    static let center = screen * 0.103
+    static let bottom = screen * 0.127
+}
+
+extension View {
+    /// Låter ett kort börja direkt under klockslaget. Systemet håller annars plats för en verktygsrad
+    /// (drygt 20 punkter tomt), även när den är dold.
+    @MainActor func startsBelowClock() -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.top, ClockArea.bottom)
+            .ignoresSafeArea(.container, edges: .top)
+    }
+}
 
 struct DelayBadge: View {
     var minutes: Int

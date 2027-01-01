@@ -29,7 +29,6 @@ struct DetailView: View {
                     if stops.isEmpty { Text("Inga fler uppehåll").font(.footnote).foregroundStyle(.secondary) }
                     ForEach(stops, id: \.self) { stop in StopRow(stop: stop) }
                 }
-                .id("kommande")
                 if let ahead = s.disruptions, !ahead.isEmpty {
                     Section("Störning på vägen") {
                         ForEach(ahead, id: \.self) { d in DisruptionRow(item: d) }
@@ -68,7 +67,8 @@ struct DetailView: View {
             }
         }
         .navigationTitle(s.map { "Tåg \($0.train)" } ?? "Tåg")
-        .onAppear { proxy.scrollTo("kommande", anchor: .top) }
+        // Sista passerade uppehållet hamnar under verktygsraden, så att rubriken "Kommande uppehåll" syns hel
+        .onAppear { if let last = s?.passedStops?.last { proxy.scrollTo(last, anchor: .top) } }
         }
     }
 }

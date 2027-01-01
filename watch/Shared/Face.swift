@@ -52,8 +52,28 @@ enum FaceLogic {
         minutes < 100 ? "\(minutes)" : "\(minutes / 60):\(String(format: "%02d", minutes % 60))"
     }
 
+    /// Teckenstorlek för den stora siffran, så att siffrorna fyller ytan. Siffror är cirka 0,7 av
+    /// teckenstorleken höga och 0,65 breda, kolonet cirka 0,3 brett.
+    static func digitSize(_ text: String, in size: CGSize) -> CGFloat {
+        let width = text.reduce(CGFloat(0)) { $0 + ($1 == ":" ? 0.3 : 0.65) }
+        guard width > 0 else { return 10 }
+        return max(10, min(size.height / 0.74, size.width / width))
+    }
+
     /// Mätaren är en timme: så många streck tänds (1–60)
     static func litTicks(_ minutes: Int) -> Int { min(60, max(0, minutes)) }
+
+    /// Ringens radie: så stor som möjligt, överst i ytan, utan att röra texterna i de nedre hörnen.
+    /// corner är hörntextens storlek inklusive avståndet till kanten.
+    static func dialRadius(in size: CGSize, corner: CGSize = .zero, gap: CGFloat = 4) -> CGFloat {
+        var r = min(size.width / 2 - 4, size.height / 2)
+        if corner.width > 0, corner.height > 0 {
+            // Avståndet från ringens mitt till textens närmaste hörn ska vara minst r + gap
+            let a = size.width / 2 - corner.width, b = size.height - corner.height
+            if a > 0, b > 0 { r = min(r, (a * a + b * b - gap * gap) / (2 * (b + gap))) }
+        }
+        return max(0, r)
+    }
 
     /// Dörrsidan utskriven, för den avskalade urtavlan
     static func sideWord(_ side: String?) -> String? {
