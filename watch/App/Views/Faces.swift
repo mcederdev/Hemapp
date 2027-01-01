@@ -69,6 +69,7 @@ private struct DialStack<Below: View>: View {
     var title: String
     var number: String
     var unit: String
+    var unitIsWarning = false  // kort plattform: enhetsraden blir en röd varning
     var corner: CGSize        // plats som texterna i de nedre hörnen behöver
     @ViewBuilder var below: Below
 
@@ -83,7 +84,17 @@ private struct DialStack<Below: View>: View {
                         .font(.system(size: max(10, r * 0.64), weight: .semibold, design: .rounded)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.5)
                         .contentTransition(.numericText(countsDown: true))
-                    Text(unit).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                    Group {
+                        if unitIsWarning {
+                            Label(unit, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption2.weight(.bold)).foregroundStyle(.red)
+                        } else {
+                            Text(unit).font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .id(unit)
+                    .transition(.opacity)
                     below
                 }
                 .frame(width: r * 1.35)   // innanför strecken
@@ -98,12 +109,17 @@ struct InstrumentTrip: View {
     var status: TrainStatus
     var target: FaceLogic.Target
     var now: Date
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let m = FaceLogic.minutesLeft(to: target.time, now: now)
         let changed = target.stop.isTrackChanged
+        let unit = target.stop.exchangeText ?? (target.isDeparture ? "min till avgång" : "minuter")
+        // Kort plattform: enhetsraden i ringen turas om med varningen, var tredje sekund (som farten i Ordinarie)
+        let slot = Display.speedSlot(speed: unit, warning: target.isDeparture ? nil : target.stop.shortPlatformCompact,
+                                     tick: Int(now.timeIntervalSinceReferenceDate / 3), still: reduceMotion)
         DialStack(lit: FaceLogic.litTicks(m), title: target.stop.name, number: FaceLogic.bigNumber(m),
-                  unit: target.stop.exchangeText ?? (target.isDeparture ? "min till avgång" : "minuter"),
+                  unit: slot?.text ?? unit, unitIsWarning: slot?.isWarning ?? false,
                   corner: CGSize(width: 60, height: changed ? 33 : 17)) {
             if let d = FaceLogic.delayShort(status.delayMinutes) {
                 Text(d).font(.footnote.weight(.bold).monospacedDigit()).foregroundStyle(status.delayMinutes > 0 ? .red : .green)
@@ -130,10 +146,7 @@ struct InstrumentTrip: View {
                     .padding(.leading, 4)
             }
         }
-        // Kort plattform: kort tagg mellan spåret och sidan
-        .overlay(alignment: .bottom) {
-            if let w = target.stop.shortPlatformCompact { ShortPlatformTag(text: w).frame(maxWidth: 90) }
-        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: slot?.text)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(target.stop.name) om \(m) minuter, \(Display.delayText(status.delayMinutes))"
                             + (target.stop.track.map { changed ? ", nytt spår \($0)" : ", spår \($0)" } ?? "") + target.stop.sideLabel
