@@ -303,16 +303,17 @@ final class ExchangeTests: XCTestCase {
     func testSpeedSlotAlternates() {
         XCTAssertNil(Display.speedSlot(speed: nil, warning: nil, tick: 0))
         XCTAssertEqual(Display.speedSlot(speed: "187 km/h", warning: nil, tick: 1)?.text, "187 km/h")
-        XCTAssertEqual(Display.speedSlot(speed: "187 km/h", warning: "Kort 177 m", tick: 0)?.text, "187 km/h")
-        XCTAssertEqual(Display.speedSlot(speed: "187 km/h", warning: "Kort 177 m", tick: 1)?.isWarning, true)
-        XCTAssertEqual(Display.speedSlot(speed: nil, warning: "Kort 177 m", tick: 0)?.isWarning, true)
-        XCTAssertEqual(Display.speedSlot(speed: "187 km/h", warning: "Kort 177 m", tick: 0, still: true)?.isWarning, true)
+        XCTAssertEqual(Display.speedSlot(speed: "187 km/h", warning: "Plf: 177m", tick: 0)?.text, "187 km/h")
+        XCTAssertEqual(Display.speedSlot(speed: "187 km/h", warning: "Plf: 177m", tick: 1)?.isWarning, true)
+        XCTAssertEqual(Display.speedSlot(speed: nil, warning: "Plf: 177m", tick: 0)?.isWarning, true)
+        XCTAssertEqual(Display.speedSlot(speed: "187 km/h", warning: "Plf: 177m", tick: 0, still: true)?.isWarning, true)
     }
 
     func testShortPlatform() throws {
         var stop = try JSON.decoder.decode(Stop.self, from: Data(#"{"signature":"Hö","name":"Höör","platform":{"length":177,"train":328,"short":true}}"#.utf8))
         XCTAssertTrue(stop.isShortPlatform)
         XCTAssertEqual(stop.shortPlatformText, "Kort plattform 177 m · tåg 328 m")
+        XCTAssertEqual(stop.shortPlatformCompact, "Plf: 177m")
         XCTAssertNil(stop.platformUnknownText)
         stop.platform = PlatformInfo(length: 312, train: nil, short: false)
         XCTAssertFalse(stop.isShortPlatform)

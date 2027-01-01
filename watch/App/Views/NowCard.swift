@@ -155,8 +155,7 @@ struct SpeedSlot: View {
                         if slot.isWarning { Spacer(minLength: 2) }
                         Group {
                             if slot.isWarning {
-                                Label(slot.text, systemImage: "exclamationmark.triangle.fill")
-                                    .font(.footnote.weight(.bold)).foregroundStyle(.red)
+                                Text(slot.text).font(.footnote.weight(.bold).monospacedDigit()).foregroundStyle(.red)
                             } else {
                                 Text(slot.text).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                             }
@@ -172,7 +171,7 @@ struct SpeedSlot: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([speed, warning.map { "Varning: \($0) plattform" }].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([speed, warning.map { "Varning: kort plattform, " + $0.replacingOccurrences(of: "Plf: ", with: "") }].compactMap { $0 }.joined(separator: ", "))
         }
     }
 }
