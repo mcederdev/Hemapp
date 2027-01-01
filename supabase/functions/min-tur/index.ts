@@ -18,9 +18,10 @@
 // Apples push-nyckel ligger som secrets APNS_KEY (innehållet i .p8-filen), APNS_KEY_ID och APNS_TEAM_ID. Loggas aldrig.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import { tourPlan, tourTrains, hhmm } from './turregister.js'
-import { groupRuns, pickRun, trainStatus, tourState, legEnds, myArrival, tourBreaks, breakTimes, routeFrom, routeStops, sisterTrains, nameCauses } from './live.js'
+import { groupRuns, pickRun, trainStatus, tourState, legEnds, myArrival, tourBreaks, breakTimes, routeFrom, routeStops, sisterTrains, nameCauses, positionInfo } from './live.js'
 import { pushAlerts, addReminders, shouldPush, expiresIn } from './push.js'
 import { homeDay, tourSpan } from './home.js'
+import { routeLine, shadowTick } from './position.js'
 
 const TZ = 'Europe/Stockholm'
 const API = 'https://api.trafikinfo.trafikverket.se/v2/data.json'
@@ -399,6 +400,15 @@ async function pushTick(key: string) {
     const before = dayBefore(runs, run)
     const { alerts, memory } = pushAlerts(run, status, { before, fromSig: ends.fromSig, toSig: ends.toSig, memory: state.trains[memKey], now, name })
     state.trains[memKey] = { ...memory, at: now }
+    // Skuggläge: ankomsten också från position och fart, sparas bara (position.js). Ett fel här stoppar aldrig notiserna.
+    try {
+      const p = positionInfo(positionFor(data[w.train].positions, run.date), st.stations, now)
+      const pos = p?.point ? { at: Date.parse(p.at), point: p.point, speed: p.speed } : null
+      state.shadowPos ??= {}
+      const sh = shadowTick(state.shadow, run, { before, fromSig: ends.fromSig, toSig: ends.toSig, line: routeLine(await loadRoute(key, run), st.stations), pos, prev: state.shadowPos[memKey], now })
+      state.shadow = sh.shadow
+      if (sh.prev) state.shadowPos[memKey] = sh.prev
+    } catch (e) { console.error('min-tur skugga', (e as Error)?.message) }
     state.acked ??= {}
     if (alerts.length) {
       // Det klockan har meddelat medan vi hämtade tågen: lagda notiser och OK
@@ -421,6 +431,7 @@ async function pushTick(key: string) {
     const s = state || {}
     for (const k of Object.keys(s.sent || {})) if (now - (s.sent[k]?.at ?? s.sent[k]) > 86_400_000) { delete s.sent[k]; if (s.acked) delete s.acked[k] }
     for (const k of Object.keys(s.trains || {})) if (now - (s.trains[k].at || 0) > 86_400_000) delete s.trains[k]
+    for (const k of Object.keys(s.shadowPos || {})) if (now - (s.shadowPos[k]?.at || 0) > 3_600_000) delete s.shadowPos[k]
     const ok = s.ok; delete s.ok
     // OK från klockan kan ha kommit medan vi räknade: slå ihop med det som ligger i databasen nu
     const { data: fresh } = await db.from('watch_devices').select('push_state').eq('id', d.id).maybeSingle()

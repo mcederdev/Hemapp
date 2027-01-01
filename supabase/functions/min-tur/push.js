@@ -51,7 +51,7 @@ export function arrivalEta(all, arr, { now, delay = 0, before = null } = {}) {
   return { eta: planned + delay * MIN, from: 'tidtabell' }
 }
 
-const stopKey = (run, arr) => `stop|${run.train}|${run.date}|${arr.LocationSignature}|${plannedOf(arr)}`
+export const stopKey = (run, arr) => `stop|${run.train}|${run.date}|${arr.LocationSignature}|${plannedOf(arr)}`
 
 /**
  * Lägger samma ankomsttid och notisnyckel på uppehållen i status, så att klockan kan lägga notisen själv. Den kommer
