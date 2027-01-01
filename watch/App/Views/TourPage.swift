@@ -109,17 +109,9 @@ struct TourListSection: View {
                         model.selection = leg.id
                         model.page = .tour
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(leg.train).font(.headline)
-                                Spacer()
-                                if let s = leg.status { StateDot(status: s) }
-                            }
-                            Text("\(Display.time(leg.dep)) \(leg.fromName ?? "") → \(leg.toName ?? "")")
-                                .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-                            // Vagnsordningen syns alltid här, när Trafikverket har den
-                            if let order = leg.carOrder { CarOrderStrip(order: order, height: 16) }
-                        }
+                        // Vagnsordningen och tåglängden syns alltid här, när Trafikverket har vagnsordningen
+                        TrainBox(train: leg.train, status: leg.status, time: leg.dep, from: leg.fromName, to: leg.toName,
+                                 order: leg.carOrder, length: leg.length)
                     }
                 }
             }

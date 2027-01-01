@@ -471,4 +471,16 @@ final class FaceTests: XCTestCase {
         first.status?.state = .running
         XCTAssertFalse(CarOrder.showsFirstPage(first, index: 0))
     }
+
+    func testFollowedTrainCarOrderAndLength() throws {
+        XCTAssertEqual(CarOrder.lengthText(164), "164m")
+        XCTAssertNil(CarOrder.lengthText(nil))
+        XCTAssertNil(CarOrder.lengthText(0))
+        let s = try JSON.decoder.decode(TrainStatus.self, from: Data(#"{"train":"538","date":"2027-01-01","state":"not_departed","delayMinutes":0,"carOrder":"7-6-5-4-3-1","length":164}"#.utf8))
+        XCTAssertEqual(s.carOrder, "7-6-5-4-3-1")
+        XCTAssertEqual(s.length, 164)
+        let old = try JSON.decoder.decode(TrainStatus.self, from: Data(#"{"train":"538","date":"2027-01-01","state":"not_departed","delayMinutes":0}"#.utf8))
+        XCTAssertNil(old.carOrder)
+        XCTAssertNil(old.length)
+    }
 }

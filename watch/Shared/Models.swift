@@ -165,11 +165,13 @@ struct TrainStatus: Codable, Hashable, Sendable {
     var fetchedAt: Date?
     var disruptions: [Disruption]? = nil   // äldre server: saknas
     var passedStops: [Stop]? = nil   // uppehåll tåget redan har lämnat (äldre server: saknas)
+    var carOrder: String? = nil      // vagnsordningen vid nästa avgång, främsta först (äldre server: saknas)
+    var length: Int? = nil           // tåglängd i meter, bara när den är känd (X2)
 
     enum CodingKeys: String, CodingKey {
         case train, date, owner, origin, destination, startsAt, endsAt, state
         case place = "where"
-        case lastReport, speed, positionAt, here, next, stops, delayMinutes, partlyCanceled, beyondData, reasons, possibleReasons, fetchedAt, passedStops, disruptions
+        case lastReport, speed, positionAt, here, next, stops, delayMinutes, partlyCanceled, beyondData, reasons, possibleReasons, fetchedAt, passedStops, disruptions, carOrder, length
     }
 }
 
@@ -188,6 +190,7 @@ struct Leg: Codable, Hashable, Identifiable, Sendable {
     var error: String?
     var done: Bool? = nil     // jag är framme där min del slutar, även om tåget kör vidare
     var carOrder: String? = nil   // vagnsordningen där jag kliver på, främsta först: "7-6-5-4-3-1"
+    var length: Int? = nil        // tåglängd i meter där jag kliver på, bara när den är känd (X2)
 
     var id: String { "\(train)|\(date)" }
 }
