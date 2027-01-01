@@ -1081,3 +1081,9 @@ button.todo-card.todo-row { padding: 12px 14px; box-sizing: border-box; }
   .kw-main { flex-direction: column; align-items: flex-start; gap: 4px; }
   .kw-ends { align-items: flex-start; }
 }
+
+/* Byt tur: rutan avtäcks nedåt från knappens plats (samma ställe som knappen satt) */
+.tour-swap { animation: page-in 220ms cubic-bezier(.2, .8, .2, 1) both; }
+.tour-swap input { font-size: 1.15rem; letter-spacing: .04em; text-transform: uppercase; }
+.tour-swap input::placeholder { text-transform: none; letter-spacing: 0; }
+@media (prefers-reduced-motion: reduce) { .tour-swap { animation: none; } }

@@ -13,6 +13,7 @@ import FamilyStrip, { forFocus } from './FamilyStrip'
 import DayColumns from './DayColumns'
 import VabForm from './VabForm'
 import { EventOvertime } from './Overtime'
+import TourSwap from './TourSwap'
 import { handoverTime } from '../lib/custody'
 import { custodyForDay, custodyStatus } from './Custody'
 import { guessCategory, rulePrefix } from '../lib/categories'
@@ -191,6 +192,9 @@ export default function Calendar({ householdId, members, people, me, go, househo
             onChange={(c) => setOpened({ ...opened, category: c })} />
           {shows('finance.overtime') && opened.member_id === me.id && !opened.all_day && (opened.category || guessCategory(opened.title, rules)) === 'jobb' && <EventOvertime key={opened.key} occ={opened} householdId={householdId} me={me} />}
           <div className="stack">
+            {opened.member_id === me.id && !opened.all_day && !opened.rrule && (opened.category || guessCategory(opened.title, rules)) === 'jobb' && (
+              <TourSwap key={opened.key} occ={opened} events={events} householdId={householdId} me={me} onSwapped={() => setOpened(null)} />
+            )}
             {byId[opened.member_id]?.role === 'child' && (
               <button className="primary" onClick={() => startVab(opened)}>
                 🤒 {vabOn(opened).length ? 'Ändra VAB' : `${byId[opened.member_id].name} är sjuk – VAB`}

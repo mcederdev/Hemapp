@@ -149,6 +149,9 @@ export function staleImported(existing, parsed, memberId) {
     && sources.has(sourceOf(e.ics_uid)) && new Date(e.starts_at) >= from && new Date(e.starts_at) < to)
 }
 
+// Ser ut som ett turnummer ur SJ:s schema (M1L544, M1LJO1, M1L021I): bokstäver och siffror, minst en siffra
+export const isTourTitle = (t) => /^(?=.*\d)[A-Z0-9]{4,10}$/i.test(String(t || '').trim())
+
 // Jämför filen med det som redan finns och räknar ut vad importen skulle göra, utan att spara något.
 // Det som ändrats här i appen (namn, plats, person, påminnelse, kategori) behålls, bara tiderna uppdateras.
 // Heter en händelse något annat i filen än i appen hamnar den i renamed, så att man själv får välja (takeNames).
@@ -168,6 +171,9 @@ export function planImport(parsed0, existing, { householdId, memberId = null, ta
     }
     const renamed = old.title !== p.title
     if (renamed) out.renamed.push({ old: old.title, title: p.title, starts_at: v.starts_at })
+    // En tur som bytts i appen (Byt tur) behåller sina tider så länge man behåller våra namn,
+    // annars skulle en gammal fil lägga tillbaka den gamla turens tider under det nya turnumret
+    if (renamed && !takeNames && isTourTitle(old.title) && isTourTitle(p.title)) { out.unchanged++; continue }
     const moved = !same(old.starts_at, v.starts_at) || !same(old.ends_at, v.ends_at) || !!old.all_day !== p.allDay || (old.rrule || null) !== (p.rrule || null)
     if (!moved && exdates.length === (old.exdates || []).length && !(renamed && takeNames)) { out.unchanged++; continue }
     const title = takeNames ? p.title : old.title
