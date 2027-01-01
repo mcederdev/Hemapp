@@ -182,7 +182,7 @@ export default function Calendar({ householdId, members, people, me, go, househo
       {editing && <EventForm events={events} members={editing.member_id && !members.some((m) => m.id === editing.member_id) && byId[editing.member_id] ? [...members, byId[editing.member_id]] : members} rules={rules} occ={editing} onClose={() => setEditing(null)} onSaved={pickDay} />}
 
       {mode === 'day'
-        ? <DayColumns occ={selOcc} day={selDate} members={who ? members.filter((m) => m.id === who) : members} onRemove={removeEvent} onEdit={setEditing} onVab={startVab} onSick={startSick} me={me} badgeFor={badgeFor} householdId={householdId} rules={rules} />
+        ? <DayColumns occ={selOcc} day={selDate} members={who ? members.filter((m) => m.id === who) : members} onRemove={removeEvent} onEdit={setEditing} onVab={startVab} onSick={startSick} me={me} badgeFor={badgeFor} householdId={householdId} rules={rules} events={events} />
         : <EventList list={selOcc} day={selDate} byId={byId} onRemove={removeEvent} onOpen={setOpened} badgeFor={badgeFor} empty="Inget denna dag." />}
 
       {opened && (
