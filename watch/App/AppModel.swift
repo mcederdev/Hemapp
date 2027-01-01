@@ -21,7 +21,6 @@ final class AppModel {
     var follow: String? { didSet { UserDefaults.standard.set(follow, forKey: Store.Key.follow); other = nil; otherError = nil } }
     /// Vald urtavla. Ordinarie är dagens design.
     var face: WatchFace { didSet { UserDefaults.standard.set(face.rawValue, forKey: Store.Key.face) } }
-    var recents: [String] { didSet { UserDefaults.standard.set(recents, forKey: Store.Key.recents) } }
     var demo: DemoScenario? { didSet { UserDefaults.standard.set(demo?.rawValue, forKey: Store.Key.demo); demoStart = .now; reset() } }
     private var demoStart = Date.now   // rast- och stationsdemot spelas upp från när det valdes
     /// Påminnelse 5 minuter före varje uppehåll (lokal notis, fungerar även när appen inte är framme)
@@ -48,7 +47,7 @@ final class AppModel {
     init() {
         let d = UserDefaults.standard
         follow = d.string(forKey: Store.Key.follow)
-        recents = d.stringArray(forKey: Store.Key.recents) ?? []
+        d.removeObject(forKey: Store.Key.recents)   // tidigare sökta tågnummer sparas inte längre (Magnus 2027-01-01)
         face = d.string(forKey: Store.Key.face).flatMap(WatchFace.init(rawValue:)) ?? .standard
         // För skärmbilder i simulatorn: starta på en annan sida med -startPage layout
         if d.string(forKey: "startPage") == "layout" { page = .layout }
@@ -139,7 +138,6 @@ final class AppModel {
         let digits = number.filter(\.isNumber)
         guard !digits.isEmpty, digits.count <= 6 else { return }
         follow = digits
-        recents = ([digits] + recents.filter { $0 != digits }).prefix(5).map { $0 }
         page = .tour   // det följda tåget ersätter huvudsidan
         if demo == nil && isPaired { Task { await Push.follow(digits) } }
     }
