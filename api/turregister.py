@@ -165,8 +165,16 @@ class handler(BaseHTTPRequestHandler):
         if not n or n > 4_000_000:
             return self._send(400, {'error': 'Skicka turregistret som PDF (högst 4 MB)'})
         data = self.rfile.read(n)
-        if not data.startswith(b'%PDF'):
+        if data.startswith(b'\x00MSMAMARPCRYPT'):
+            # Jobbtelefonens skydd (Microsoft Intune) har krypterat filen när den sparades ur
+            # Outlook/Teams. Den går inte att läsa utanför jobbapparna.
+            return self._send(400, {'error': 'Filen är låst av jobbtelefonens skydd (Intune) och går inte att läsa. '
+                                             'Hämta turregistret på en dator, eller spara det ur Outlook/Teams som PDF '
+                                             'på ett annat sätt, och ladda upp igen.'})
+        start = data.find(b'%PDF', 0, 1024)
+        if start < 0:
             return self._send(400, {'error': 'Filen är ingen PDF'})
+        data = data[start:]
         try:
             res = parse(data)
         except Exception:
