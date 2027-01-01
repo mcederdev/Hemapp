@@ -43,6 +43,13 @@ struct APIClient: TrainSource {
         _ = try await call(["action": "ack", "key": key], as: Ok.self)
     }
 
+    /// Uppehållen som klockan har lagt egna notiser för (nyckel → ankomst), så att servern inte skickar dem också
+    func armed(_ stops: [String: Date]) async throws {
+        struct Ok: Decodable { var ok: Bool }
+        let f = ISO8601DateFormatter()
+        _ = try await call(["action": "armed", "stops": stops.mapValues { f.string(from: $0) }], as: Ok.self)
+    }
+
     private func call<T: Decodable>(_ body: [String: Any], as: T.Type) async throws -> T {
         var req = URLRequest(url: baseURL, timeoutInterval: 20)
         req.httpMethod = "POST"

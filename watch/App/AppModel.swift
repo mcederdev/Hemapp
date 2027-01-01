@@ -33,7 +33,7 @@ final class AppModel {
             }
         }
     }
-    /// Servern skickar påminnelserna som push (se Push.swift). Då lägger klockan inga egna, så att de inte kommer dubbelt.
+    /// Servern skickar påminnelserna som push (se Push.swift). Klockan tar då bara uppehållen nära hämtningen (se AlertPlan).
     var serverPush: Bool { demo == nil && isPaired && tour?.push == true }
     private var pushRegistered = false
 
@@ -118,10 +118,10 @@ final class AppModel {
     func updateAlerts(askPermission: Bool = false) async {
         if askPermission { await StopAlerts.requestPermission() }
         let w = watchedStatus
-        // Servern skickar uppehållen som push, men "dags att gå" efter rasten lägger klockan alltid själv
         let on = stopAlerts && canFetch
-        let stops = on && !serverPush ? AlertPlan.plan(w?.status, until: w?.endSig) : []
+        let stops = on ? AlertPlan.plan(w?.status, until: w?.endSig, shared: serverPush, acked: StopAlerts.acked, armed: StopAlerts.armed) : []
         await StopAlerts.schedule(stops, breaks: on ? AlertPlan.breaks(tour) : [], train: w?.status.train)
+        if demo == nil && isPaired { await Push.report(StopAlerts.armed) }
     }
 
     /// Pågående tåg väljs automatiskt, men bara när det byts, så att kronan inte hoppar tillbaka medan man läser

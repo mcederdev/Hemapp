@@ -28,6 +28,12 @@ struct StopTime: Codable, Hashable, Sendable {
     var best: Date? { actual ?? estimated ?? planned }
 }
 
+/// Serverns beräknade ankomst och notisens nyckel, för klockans egen påminnelse
+struct StopReminder: Codable, Hashable, Sendable {
+    var key: String
+    var eta: Date
+}
+
 struct Stop: Codable, Hashable, Sendable {
     var signature: String
     var name: String
@@ -39,6 +45,7 @@ struct Stop: Codable, Hashable, Sendable {
     var kind: String?
     var exchange: String? = nil   // boarding = endast påstigande, alighting = endast avstigande
 
+    var reminder: StopReminder? = nil
     var side: String? = nil       // plattformens sida i färdriktningen: H, V eller B (båda)
 
     var sideText: String? {

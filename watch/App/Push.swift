@@ -34,6 +34,7 @@ enum Push {
 
     /// Ber Apple om en push-adress. Svaret kommer i AppDelegate.
     static func register() async {
+        reported = nil   // ny koppling eller omstart: tala om igen vilka notiser klockan har lagt
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
         WKApplication.shared().registerForRemoteNotifications()
@@ -52,8 +53,27 @@ enum Push {
 
     /// OK på en notis från servern
     static func ack(_ key: String) async {
+        StopAlerts.markAcked(key)
         guard !key.hasPrefix(StopAlerts.prefix) else { return }   // klockans egna påminnelser finns inte på servern
-        try? await client?.ack(key)
+        // Utan nät skulle servern upprepa notisen trots OK, så försök några gånger
+        for wait in [0.0, 3, 8] {
+            try? await Task.sleep(for: .seconds(wait))
+            guard let client else { return }
+            if (try? await client.ack(key)) != nil { return }
+        }
+    }
+
+    private static var reported: [String: Date]?
+
+    /// Talar om för servern vilka uppehåll klockan har lagt notiser för, när det har ändrats. Misslyckas det görs ett nytt försök vid nästa hämtning.
+    static func report(_ armed: [String: ArmedAlert]) async {
+        let now = armed.mapValues(\.eta)
+        if let old = reported, Set(old.keys) == Set(now.keys), now.allSatisfy({ abs($0.value.timeIntervalSince(old[$0.key] ?? .distantPast)) < 60 }) { return }
+        for wait in [0.0, 3] {   // servern skickar tidigast 30 s efter klockans gräns, så ett försök till hinner fram
+            try? await Task.sleep(for: .seconds(wait))
+            guard let client else { return }
+            if (try? await client.armed(now)) != nil { reported = now; return }
+        }
     }
 
     static func follow(_ train: String?) async {

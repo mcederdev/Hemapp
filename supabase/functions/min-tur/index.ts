@@ -9,6 +9,7 @@
 //   push_register { token|null, env } → { ok }                 klockans push-adress från Apple, null = av (bara klocka)
 //   follow      { train | null }      → { ok }                 tåget jag följer, så att servern kan pusha om det (bara klocka)
 //   push_tick                         → { sent }               körs varje minut av pg_cron (x-cron-secret)
+//   armed       { stops: { nyckel: ankomst } } → { ok }        klockan har lagt de här notiserna själv, så servern skickar dem inte (bara klocka)
 //   ack         { key }               → { ok }                 jag har sett notisen (OK på klockan), så den upprepas inte (bara klocka)
 // Klockan skickar sin token i x-watch-token. Webben skickar sin vanliga inloggning (Authorization).
 //
@@ -17,7 +18,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import { tourPlan, tourTrains, hhmm } from './turregister.js'
 import { groupRuns, pickRun, trainStatus, tourState, legEnds, myArrival, tourBreaks, breakTimes, routeFrom, routeStops, sisterTrains, nameCauses } from './live.js'
-import { pushAlerts } from './push.js'
+import { pushAlerts, addReminders, shouldPush, expiresIn } from './push.js'
 
 const TZ = 'Europe/Stockholm'
 const API = 'https://api.trafikinfo.trafikverket.se/v2/data.json'
@@ -208,12 +209,16 @@ async function eventOwner(key: string, id: string) {
   return owner
 }
 
+/** Samma tåg dagen innan visar hur mycket luft tidtabellen har in mot stationen */
+const dayBefore = (runs: any[], run: any) => runs.find((r) => r.date === addDays(run.date, -1) && r.owner === run.owner)?.rows ?? null
+
 /** Hela svaret för ett tåg: läget, störningar på vägen och vilket tåg som orsakat förseningen. */
-async function fullStatus(key: string, run: any, entry: any, st: any, now: number, opts: { toSig?: string | null, causes?: boolean } = {}) {
+async function fullStatus(key: string, run: any, entry: any, st: any, now: number, opts: { toSig?: string | null, causes?: boolean, handled?: Set<string> } = {}) {
   const route = await loadRoute(key, run)
   const status: any = trainStatus(run, positionFor(entry.positions, run.date), {
     ...st, events: eventCache?.events ?? [], operative: eventCache?.operative ?? [], route, toSig: opts.toSig, now, fetchedAt: entry.at
   })
+  addReminders(status, run, { now, before: dayBefore(groupRuns(entry.rows), run), handled: opts.handled })
   if (opts.causes === false || !status.possibleReasons.length) return status
   const ids = status.possibleReasons.map((p: any) => p.eventId).filter(Boolean).slice(0, 5)
   const owners = Object.fromEntries(await Promise.all(ids.map(async (id: string) => [id, await eventOwner(key, id)])))
@@ -251,14 +256,15 @@ function positionFor(positions: any[], date: string) {
 }
 
 // ---- Vem frågar ----
-type Who = { kind: 'user' | 'watch', members: { id: string, household_id: string }[], deviceId?: string, push?: boolean }
+type Who = { kind: 'user' | 'watch', members: { id: string, household_id: string }[], deviceId?: string, push?: boolean, handled?: Set<string> }
 async function whoIs(req: Request): Promise<Who | null> {
   const watch = req.headers.get('x-watch-token')
   if (watch) {
-    const { data } = await db.from('watch_devices').select('id, member_id, household_id, last_seen_at, push_token, push_ok_at').eq('token_hash', await sha256(watch)).maybeSingle()
+    const { data } = await db.from('watch_devices').select('id, member_id, household_id, last_seen_at, push_token, push_ok_at, push_state').eq('token_hash', await sha256(watch)).maybeSingle()
     if (!data) return null
     if (!data.last_seen_at || Date.now() - Date.parse(data.last_seen_at) > 5 * 60_000) await db.from('watch_devices').update({ last_seen_at: new Date().toISOString() }).eq('id', data.id)
-    return { kind: 'watch', members: [{ id: data.member_id, household_id: data.household_id }], deviceId: data.id, push: !!(data.push_token && data.push_ok_at) }
+    return { kind: 'watch', members: [{ id: data.member_id, household_id: data.household_id }], deviceId: data.id, push: !!(data.push_token && data.push_ok_at),
+      handled: new Set([...Object.keys(data.push_state?.sent || {}), ...Object.keys(data.push_state?.acked || {})]) }
   }
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
   if (!token) return null
@@ -327,9 +333,7 @@ async function apnsToken() {
   return apnsJwt.jwt
 }
 /** Skickar en notis. Svarar 'ok', 'gone' (adressen gäller inte längre) eller 'fail'. */
-const REPEAT_KINDS = new Set(['stop', 'track'])  // upprepas tills jag trycker OK
-const REPEAT_MAX = 3, REPEAT_EVERY = 55_000      // högst 3 gånger, cirka en gång i minuten
-async function apnsSend(device: { push_token: string, push_env: string | null }, alert: { key: string, kind: string, title: string, subtitle?: string, body: string }) {
+async function apnsSend(device: { push_token: string, push_env: string | null }, alert: { key: string, kind: string, title: string, subtitle?: string, body: string }, expires = 600) {
   const jwt = await apnsToken()
   if (!jwt) return 'fail'
   const host = device.push_env === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com'
@@ -337,7 +341,7 @@ async function apnsSend(device: { push_token: string, push_env: string | null },
     const r = await fetch(`https://${host}/3/device/${device.push_token}`, {
       method: 'POST', signal: AbortSignal.timeout(10000),
       headers: { authorization: `bearer ${jwt}`, 'apns-topic': BUNDLE, 'apns-push-type': 'alert', 'apns-priority': '10',
-        'apns-expiration': String(Math.floor(Date.now() / 1000) + 600), 'apns-collapse-id': alert.key.slice(0, 64) },
+        'apns-expiration': String(Math.floor(Date.now() / 1000) + expires), 'apns-collapse-id': alert.key.slice(0, 64) },
       body: JSON.stringify({ aps: { alert: { title: alert.title, subtitle: alert.subtitle, body: alert.body }, sound: 'default', category: 'MINTUR_ALERT', 'thread-id': 'mintur', 'interruption-level': 'time-sensitive' }, kind: alert.kind, key: alert.key })
     })
     if (r.ok) return 'ok'
@@ -380,16 +384,20 @@ async function pushTick(key: string) {
     const status = await fullStatus(key, run, data[w.train], st, now, { toSig: ends.toSig, causes: false })
     const memKey = `${run.train}|${run.date}`
     state.trains ??= {}; state.sent ??= {}
-    // Samma tåg dagen innan visar hur mycket luft tidtabellen har in mot stationen
-    const before = runs.filter((r: any) => r.date === addDays(run.date, -1) && r.owner === run.owner)[0]?.rows ?? null
+    const before = dayBefore(runs, run)
     const { alerts, memory } = pushAlerts(run, status, { before, fromSig: ends.fromSig, toSig: ends.toSig, memory: state.trains[memKey], now, name })
     state.trains[memKey] = { ...memory, at: now }
     state.acked ??= {}
+    if (alerts.length) {
+      // Det klockan har meddelat medan vi hämtade tågen: lagda notiser och OK
+      const { data: fresh } = await db.from('watch_devices').select('push_state').eq('id', d.id).maybeSingle()
+      state.armed = fresh?.push_state?.armed ?? {}
+      Object.assign(state.acked, fresh?.push_state?.acked || {})
+    }
     for (const a of alerts) {
-      // Skickad förut: upprepas bara för uppehåll och nytt spår, tills jag har tryckt OK
       const prev = typeof state.sent[a.key] === 'number' ? { at: state.sent[a.key], n: 1, last: state.sent[a.key] } : state.sent[a.key]
-      if (prev && (state.acked[a.key] || !REPEAT_KINDS.has(a.kind) || prev.n >= REPEAT_MAX || now - prev.last < REPEAT_EVERY)) continue
-      const res = await apnsSend(d, a)
+      if (!shouldPush(state, a, now)) continue
+      const res = await apnsSend(d, a, expiresIn(a, !prev))
       if (res === 'ok') { state.sent[a.key] = { at: prev?.at ?? now, n: (prev?.n ?? 0) + 1, last: now, why: prev?.why ?? (a as any).why }; sent++; state.ok = true }
       if (res === 'gone') { d.push_token = null; break }
     }
@@ -405,6 +413,8 @@ async function pushTick(key: string) {
     // OK från klockan kan ha kommit medan vi räknade: slå ihop med det som ligger i databasen nu
     const { data: fresh } = await db.from('watch_devices').select('push_state').eq('id', d.id).maybeSingle()
     s.acked = { ...(s.acked || {}), ...(fresh?.push_state?.acked || {}) }
+    s.armed = fresh?.push_state?.armed ?? {}
+    for (const k of Object.keys(s.acked)) if (now - s.acked[k] > 2 * 86_400_000) delete s.acked[k]
     await db.from('watch_devices').update({ push_state: s, ...(ok ? { push_ok_at: new Date().toISOString() } : {}), ...(d.push_token ? {} : { push_token: null, push_ok_at: null }) }).eq('id', d.id)
   }
   return { devices: devices.length, sent }
@@ -494,6 +504,16 @@ Deno.serve(async (req) => {
       return json({ ok: true })
     }
 
+    if (action === 'armed') {
+      if (who.kind !== 'watch') return fail(403, 'forbidden', 'Bara från klockan')
+      // Hela listan varje gång: det som inte längre är med tar servern över igen
+      const armed = Object.fromEntries(Object.entries(body.stops && typeof body.stops === 'object' ? body.stops : {})
+        .map(([k, v]) => [k, Date.parse(String(v))] as const).filter(([k, v]) => k.startsWith('stop|') && k.length <= 64 && Number.isFinite(v)).slice(0, 40))
+      const { data: cur } = await db.from('watch_devices').select('push_state').eq('id', who.deviceId).maybeSingle()
+      await db.from('watch_devices').update({ push_state: { ...(cur?.push_state || {}), armed } }).eq('id', who.deviceId)
+      return json({ ok: true })
+    }
+
     if (action === 'follow') {
       if (who.kind !== 'watch') return fail(403, 'forbidden', 'Bara från klockan')
       const train = body.train == null ? null : String(body.train)
@@ -515,7 +535,7 @@ Deno.serve(async (req) => {
       const now = Date.now()
       const run = pickRun(groupRuns(data[train].rows), date ? { date } : {}, now)
       if (!run) return fail(404, 'not_found', date ? `Tåg ${train} finns inte ${date}` : `Tåg ${train} hittades inte i går eller i dag`)
-      return json(await fullStatus(key, run, data[train], st, now))
+      return json(await fullStatus(key, run, data[train], st, now, { handled: who.handled }))
     }
 
     if (action === 'mine') {
@@ -529,7 +549,7 @@ Deno.serve(async (req) => {
           const run = pickRun(groupRuns(data[l.train].rows), { date: l.date, owner: 'SJ', dep: l.depLocal }, now)
           // Min del av tåget: stationerna där turen börjar och slutar, med namn från Trafikverket när tiderna stämmer
           Object.assign(l, legEnds(run, l, st.stations))
-          l.status = run ? await fullStatus(key, run, data[l.train], st, now, { toSig: (l as any).toSig }) : null
+          l.status = run ? await fullStatus(key, run, data[l.train], st, now, { toSig: (l as any).toSig, handled: who.handled }) : null
           if (!run) l.error = 'not_found'
           l.done = !!myArrival(l)?.actual   // framme där min del slutar, även om tåget kör vidare
           delete l.depLocal; delete l.arrLocal
