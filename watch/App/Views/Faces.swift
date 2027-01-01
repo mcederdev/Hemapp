@@ -73,7 +73,8 @@ private struct DialStack<Below: View>: View {
 
     var body: some View {
         ZStack {
-            Dial(lit: lit, color: color)
+            // Lite luft runt ringen: texterna i hörnen och kronans rullningsindikator ska inte ligga på strecken
+            Dial(lit: lit, color: color).padding(10)
             VStack(spacing: -2) {
                 Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
                 Text(number)
