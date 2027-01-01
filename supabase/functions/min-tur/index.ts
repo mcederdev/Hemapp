@@ -11,6 +11,7 @@
 //   push_tick                         → { sent }               körs varje minut av pg_cron (x-cron-secret)
 //   armed       { stops: { nyckel: ankomst } } → { ok }        klockan har lagt de här notiserna själv, så servern skickar dem inte (bara klocka)
 //   ack         { key }               → { ok }                 jag har sett notisen (OK på klockan), så den upprepas inte (bara klocka)
+//   home        { household_id }      → { people: [...] }      köksskärmen: hur dagen ligger till för den i hushållet som kör tåg (inloggad, bara det egna hushållet)
 // Klockan skickar sin token i x-watch-token. Webben skickar sin vanliga inloggning (Authorization).
 //
 // Trafikverkets nyckel ligger som secret TRAFIKVERKET_API_KEY och skrivs aldrig ut eller loggas.
@@ -19,6 +20,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import { tourPlan, tourTrains, hhmm } from './turregister.js'
 import { groupRuns, pickRun, trainStatus, tourState, legEnds, myArrival, tourBreaks, breakTimes, routeFrom, routeStops, sisterTrains, nameCauses } from './live.js'
 import { pushAlerts, addReminders, shouldPush, expiresIn } from './push.js'
+import { homeDay, tourSpan } from './home.js'
 
 const TZ = 'Europe/Stockholm'
 const API = 'https://api.trafikinfo.trafikverket.se/v2/data.json'
@@ -285,7 +287,8 @@ async function myLegs(who: Who, date: string) {
   const regs: Record<string, any> = {}
   for (const r of regRows ?? []) regs[r.month] = r
   // Bara mina egna pass (kalendern kan läsas av hela hushållet, men här gäller bara mitt medlems-id)
-  const { data: evs } = await db.from('events').select('title, starts_at, ends_at, all_day, member_id')
+  const tours: any[] = []
+  const { data: evs } = await db.from('events').select('title, starts_at, ends_at, all_day, member_id, category')
     .in('member_id', ids).eq('all_day', false)
     .gte('starts_at', `${addDays(date, -2)}T00:00:00Z`).lte('starts_at', `${addDays(date, 1)}T00:00:00Z`)
   for (const e of evs ?? []) {
@@ -294,6 +297,8 @@ async function myLegs(who: Who, date: string) {
     if (d1 > date || d2 < date) continue
     const plan = tourPlan(regs, e.title, d1, d2, mins(localTime(new Date(e.starts_at))))
     titles.push(e.title)
+    // Turer (finns i turregistret) och jobbpass, för köksskärmens start och slut
+    if (plan || e.category === 'jobb') tours.push(e)
     // Minuter från startdagens midnatt → ISO
     const abs = (day: string, m: number) => localIso(addDays(day, Math.floor(m / 1440)), hhmm(m % 1440))
     for (const b of tourBreaks(plan)) {
@@ -312,6 +317,7 @@ async function myLegs(who: Who, date: string) {
   const seen = new Set<string>()
   return {
     titles: [...new Set(titles)],
+    tours,
     breaks: breaks.sort((a, b) => a.start.localeCompare(b.start)),
     legs: legs.filter((l) => { const k = `${l.train}|${l.date}`; if (seen.has(k)) return false; seen.add(k); return true })
   }
@@ -421,6 +427,28 @@ async function pushTick(key: string) {
 }
 
 const statusTime = (l: any) => Date.parse(l.dep || l.status?.startsAt || '') || Infinity
+
+/** Mina tåg och raster den dagen, med läget från Trafikverket. Samma för klockan och köksskärmen. */
+async function mineFor(key: string, who: Who, date: string) {
+  const { titles, tours, legs, breaks } = await myLegs(who, date)
+  if (legs.length) {
+    const trains = [...new Set(legs.map((l) => l.train))]
+    const [st, data] = await Promise.all([loadStatic(key), loadTrains(key, trains, addDays(date, -1), date)])
+    const now = Date.now()
+    await Promise.all(legs.map(async (l) => {
+      const run = pickRun(groupRuns(data[l.train].rows), { date: l.date, owner: 'SJ', dep: l.depLocal }, now)
+      // Min del av tåget: stationerna där turen börjar och slutar, med namn från Trafikverket när tiderna stämmer
+      Object.assign(l, legEnds(run, l, st.stations))
+      l.status = run ? await fullStatus(key, run, data[l.train], st, now, { toSig: (l as any).toSig, handled: who.handled }) : null
+      if (!run) l.error = 'not_found'
+      l.done = !!myArrival(l)?.actual   // framme där min del slutar, även om tåget kör vidare
+      delete l.depLocal; delete l.arrLocal
+    }))
+    legs.sort((a, b) => statusTime(a) - statusTime(b))
+  }
+  const outBreaks = breaks.map(({ prev, ...b }) => ({ ...b, ...breakTimes(b, legs.find((l) => `${l.train}|${l.date}` === prev)) }))
+  return { titles, tours, legs, breaks: outBreaks }
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
@@ -540,25 +568,29 @@ Deno.serve(async (req) => {
 
     if (action === 'mine') {
       const date = /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : today
-      const { titles, legs, breaks } = await myLegs(who, date)
-      if (legs.length) {
-        const trains = [...new Set(legs.map((l) => l.train))]
-        const [st, data] = await Promise.all([loadStatic(key), loadTrains(key, trains, addDays(date, -1), date)])
-        const now = Date.now()
-        await Promise.all(legs.map(async (l) => {
-          const run = pickRun(groupRuns(data[l.train].rows), { date: l.date, owner: 'SJ', dep: l.depLocal }, now)
-          // Min del av tåget: stationerna där turen börjar och slutar, med namn från Trafikverket när tiderna stämmer
-          Object.assign(l, legEnds(run, l, st.stations))
-          l.status = run ? await fullStatus(key, run, data[l.train], st, now, { toSig: (l as any).toSig, handled: who.handled }) : null
-          if (!run) l.error = 'not_found'
-          l.done = !!myArrival(l)?.actual   // framme där min del slutar, även om tåget kör vidare
-          delete l.depLocal; delete l.arrLocal
-        }))
-        legs.sort((a, b) => statusTime(a) - statusTime(b))
-      }
-      const outBreaks = breaks.map(({ prev, ...b }) => ({ ...b, ...breakTimes(b, legs.find((l) => `${l.train}|${l.date}` === prev)) }))
+      const { titles, legs, breaks } = await mineFor(key, who, date)
       // push: servern har levererat notiser till den här klockan, så klockan behöver inga egna påminnelser
-      return json({ date, tours: titles, ...tourState(legs), trains: legs, breaks: outBreaks, fetchedAt: new Date().toISOString(), push: who.push ?? false })
+      return json({ date, tours: titles, ...tourState(legs), trains: legs, breaks, fetchedAt: new Date().toISOString(), push: who.push ?? false })
+    }
+
+    // Köksskärmen: hur dagen ligger till för den i hushållet som kör tåg. Bara inloggade, och bara i ett hushåll man själv är med i,
+    // så den andra vårdnadshavarens hushåll ser aldrig något.
+    if (action === 'home') {
+      if (who.kind !== 'user') return fail(403, 'forbidden', 'Bara på webben')
+      const hh = String(body.household_id || '')
+      if (!who.members.some((m) => m.household_id === hh)) return fail(403, 'forbidden', 'Inte med i hushållet')
+      const { data: ms } = await db.from('members').select('id, household_id').eq('household_id', hh)
+      const ids = (ms ?? []).map((m) => m.id)
+      const { data: regs } = ids.length ? await db.from('tour_registers').select('member_id').in('member_id', ids) : { data: [] }
+      const drivers = [...new Set((regs ?? []).map((r) => r.member_id))]
+      const now = Date.now()
+      const people = await Promise.all(drivers.map(async (id) => {
+        const m = { id, household_id: hh }
+        const mine = await mineFor(key, { kind: 'user', members: [m] }, today)
+        const span = tourSpan(mine.tours, today, localDay)
+        return { member_id: id, tours: span?.titles ?? [], ...homeDay({ trains: mine.legs, breaks: mine.breaks }, span, now) }
+      }))
+      return json({ date: today, people, fetchedAt: new Date().toISOString() })
     }
 
     return fail(400, 'action', 'Okänd åtgärd')
