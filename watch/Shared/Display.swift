@@ -162,4 +162,18 @@ enum Display {
         guard let v = s.speed, s.state == .running else { return nil }
         return "\(v) km/h"
     }
+
+    /// Varningen för kort plattform vid nästa uppehåll, på farthens plats: "Kort 177 m". Bara på väg dit.
+    static func platformWarning(_ s: TrainStatus) -> String? {
+        guard s.state == .running else { return nil }
+        return s.next?.shortPlatformCompact
+    }
+
+    /// Farten och varningen delar plats och turas om (var tredje sekund). Utan fart syns bara varningen,
+    /// och med handleden nere (ingen animering) står varningen kvar, för den är viktigast.
+    static func speedSlot(speed: String?, warning: String?, tick: Int, still: Bool = false) -> (text: String, isWarning: Bool)? {
+        guard let warning else { return speed.map { ($0, false) } }
+        guard let speed, !still else { return (warning, true) }
+        return tick % 2 == 0 ? (speed, false) : (warning, true)
+    }
 }
