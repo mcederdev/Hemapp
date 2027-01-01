@@ -50,6 +50,10 @@ struct TourPage: View {
                 }
                 .buttonStyle(.plain)
                 .tag(Optional(leg.id))
+                // Vagnsordningen på en egen sida under första tågets kort, bara innan det har gått
+                if CarOrder.showsFirstPage(leg, index: i) {
+                    CarOrderPage(leg: leg).tag(Optional("vagnar|\(leg.id)"))
+                }
             }
         }
         .tabViewStyle(.verticalPage)
@@ -77,6 +81,8 @@ struct TourListSection: View {
                             }
                             Text("\(Display.time(leg.dep)) \(leg.fromName ?? "") → \(leg.toName ?? "")")
                                 .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                            // Vagnsordningen syns alltid här, när Trafikverket har den
+                            if let order = leg.carOrder { CarOrderStrip(order: order, height: 16) }
                         }
                     }
                 }

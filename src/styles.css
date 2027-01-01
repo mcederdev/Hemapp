@@ -1040,3 +1040,44 @@ button.todo-card.todo-row { padding: 12px 14px; box-sizing: border-box; }
 .work-legend { gap: 12px; flex-wrap: wrap; }
 .work-legend i, .work-legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; }
 .work-legend b { position: relative; top: 0; width: 2px; }
+
+/* Köksskärmen: hur dagen ligger till för den som kör tåg (WorkDay.jsx). Mörk som en liveaktivitet, hela bredden. */
+.k-work-list { display: flex; flex-direction: column; gap: 10px; }
+.k-work { background: #111413; color: #f3f3f1; border-radius: 22px; padding: 14px 20px 16px; display: grid; gap: 6px;
+  animation: kw-in .32s cubic-bezier(.2, .8, .2, 1) both; transition: box-shadow .3s; }
+@keyframes kw-in { from { clip-path: inset(0 0 100% 0 round 22px); opacity: .4; } to { clip-path: inset(0 0 0 0 round 22px); opacity: 1; } }
+.k-work.flash { animation: kw-pulse .7s ease-out; }
+@keyframes kw-pulse { 0% { box-shadow: 0 0 0 0 rgba(95, 179, 154, .55); } 100% { box-shadow: 0 0 0 14px rgba(95, 179, 154, 0); } }
+.kw-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 1.05rem; color: #c9ccc9; }
+.kw-who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.kw-who strong { color: #fff; font-weight: 600; }
+.kw-sep { opacity: .5; }
+.kw-pill { flex: none; font-weight: 700; font-size: .95rem; padding: 4px 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.kw-pill.ok { background: rgba(95, 179, 154, .18); color: #7fd3b6; }
+.kw-pill.late { background: rgba(226, 92, 84, .2); color: #ff8f86; }
+.kw-pill.stop { background: rgba(240, 160, 60, .22); color: #ffbe6e; }
+.kw-pill.rest { background: rgba(127, 168, 242, .2); color: #a9c4ff; }
+.kw-main { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.kw-head { font-size: 1.75rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.15; animation: kw-swap .28s ease-out; }
+@keyframes kw-swap { from { opacity: 0; filter: blur(4px); transform: translateY(4px); } to { opacity: 1; filter: none; transform: none; } }
+.kw-ends { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.kw-ends strong { font-size: 1.35rem; }
+.kw-ends small { color: #ff8f86; font-weight: 600; font-size: .9rem; }
+.kw-sub { color: #c9ccc9; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.kw-note { color: #ffbe6e; font-size: 1rem; }
+.kw-bar { position: relative; display: flex; align-items: center; gap: 0; margin-top: 8px; height: 14px; }
+.kw-bar > span { flex: 1; height: 5px; border-radius: 3px; background: #3a3e3c; margin: 0 -1px; position: relative; overflow: hidden; }
+.kw-bar > span::after { content: ''; position: absolute; inset: 0; background: #4cc26a; transform-origin: left; transform: scaleX(var(--p)); transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
+.k-work-stopped .kw-bar > span::after { background: #f0a03c; }
+.k-work-break .kw-bar > span::after { background: #7fa8f2; }
+.kw-dot { width: 14px; height: 14px; border-radius: 50%; border: 3px solid #4cc26a; background: #111413; flex: none; z-index: 1; }
+.kw-dot.end { border-color: #5a5e5c; }
+.k-work-stopped .kw-dot.start { border-color: #f0a03c; }
+.k-work-break .kw-dot.start { border-color: #7fa8f2; }
+.kitchen.night .n-work { font-size: 1.2rem; color: #c9c9c9; max-width: 40em; }
+@media (max-width: 700px) {
+  .k-work { padding: 12px 14px 14px; }
+  .kw-head { font-size: 1.35rem; }
+  .kw-main { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .kw-ends { align-items: flex-start; }
+}

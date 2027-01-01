@@ -91,16 +91,16 @@ final class DisplayTests: XCTestCase {
     }
 }
 
-// Påminnelser 5 minuter före uppehåll
+// Påminnelser 6 minuter före uppehåll
 final class AlertPlanTests: XCTestCase {
     let now = Date(timeIntervalSince1970: 1_798_000_000)
 
     func testOneAlertPerUpcomingArrivalFiveMinutesBeforeEstimatedTime() {
         let s = Demo.status(train: "526", scenario: .running, now: now)
         let plan = AlertPlan.plan(s, now: now)
-        // Hässleholm kommer om 3 min (+4 sent = 7 min) → påminnelse om 2 min
-        XCTAssertEqual(plan.first?.title, "Hässleholm C om 5 min")
-        XCTAssertEqual(plan.first?.fireAt, now.addingTimeInterval(2 * 60))
+        // Hässleholm kommer om 3 min (+4 sent = 7 min) → påminnelse om 1 min
+        XCTAssertEqual(plan.first?.title, "Hässleholm C om 6 min")
+        XCTAssertEqual(plan.first?.fireAt, now.addingTimeInterval(7 * 60 - AlertPlan.stopLead))
         XCTAssertTrue(plan.first?.body.contains("spår 3") ?? false)
         XCTAssertEqual(plan.count, 5)
     }
@@ -108,15 +108,45 @@ final class AlertPlanTests: XCTestCase {
     func testWithoutEstimateTheCurrentDelayMovesTheAlert() {
         var s = Demo.status(train: "526", scenario: .running, now: now)
         // Ingen beräknad tid för Stockholm C (ankomst om 230 min). 4 min sent → påminnelse 229 min fram, 3 min före → 222.
-        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 + 4 - 5) * 60))
+        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 + 4) * 60 - AlertPlan.stopLead))
         s.delayMinutes = -3
-        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 - 3 - 5) * 60))
+        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 - 3) * 60 - AlertPlan.stopLead))
     }
 
     func testStopsAfterMyPartGetNoAlert() {
         let s = Demo.status(train: "526", scenario: .running, now: now)
         let plan = AlertPlan.plan(s, until: "Av", now: now)
-        XCTAssertEqual(plan.map(\.title), ["Hässleholm C om 5 min", "Alvesta om 5 min"])
+        XCTAssertEqual(plan.map(\.title), ["Hässleholm C om 6 min", "Alvesta om 6 min"])
+    }
+
+    /// Servern och klockan delar på uppehållen, så att det aldrig blir två notiser för samma
+    func testSharedWithServerPush() {
+        var s = Demo.status(train: "526", scenario: .running, now: now)
+        s.fetchedAt = now
+        XCTAssertTrue(AlertPlan.plan(s, shared: true, now: now).isEmpty)   // servern har redan skickat, eller äldre server
+        let hm = "stop|526|d|Hm|1", eta = now.addingTimeInterval(9 * 60)
+        s.stops?[0].reminder = StopReminder(key: hm, eta: eta)
+        s.stops?[1].reminder = StopReminder(key: "stop|526|d|Av|2", eta: now.addingTimeInterval(40 * 60))   // för långt fram
+        let plan = AlertPlan.plan(s, shared: true, now: now)
+        XCTAssertEqual(plan.map(\.id), [hm])
+        XCTAssertEqual(plan.first?.fireAt, eta.addingTimeInterval(-6 * 60))
+        XCTAssertEqual(plan.first?.title, "Hässleholm C om 6 min")
+        // OK: kommer inte igen
+        XCTAssertTrue(AlertPlan.plan(s, shared: true, acked: [hm], now: now).isEmpty)
+        // Så nära att servern kan ha skickat: bara om klockan redan har lagt den
+        let close = now.addingTimeInterval(2.5 * 60), armed = AlertPlan.nowArmed([:], scheduled: plan, now: now)
+        XCTAssertTrue(AlertPlan.plan(s, shared: true, now: close).isEmpty)
+        XCTAssertEqual(AlertPlan.plan(s, shared: true, armed: armed, now: close).map(\.id), [hm])
+        // Har den gått kommer den inte igen, fast tåget tappar tid, och klockan ansvarar fortfarande för den
+        let after = now.addingTimeInterval(3.5 * 60)
+        s.stops?[0].reminder?.eta = eta.addingTimeInterval(3 * 60)
+        XCTAssertTrue(AlertPlan.plan(s, shared: true, armed: armed, now: after).isEmpty)
+        XCTAssertEqual(AlertPlan.nowArmed(armed, scheduled: [], now: after), armed)
+        // En notis som inte har gått och inte läggs igen lämnas tillbaka till servern
+        XCTAssertTrue(AlertPlan.nowArmed(armed, scheduled: [], now: close).isEmpty)
+        // Gammalt svar: tåget kan ha blivit försenat, servern tar den
+        s.fetchedAt = now.addingTimeInterval(-14 * 60)
+        XCTAssertTrue(AlertPlan.plan(s, shared: true, now: now).isEmpty)
     }
 
     func testNothingForArrivedOrCanceledTrain() {
@@ -358,5 +388,32 @@ final class FaceTests: XCTestCase {
         XCTAssertNil(FaceLogic.sideWord(nil))
         XCTAssertEqual(FaceLogic.delayShort(4), "+4")
         XCTAssertNil(FaceLogic.delayShort(0))
+    }
+
+    func testCarOrder() throws {
+        XCTAssertEqual(CarOrder.cars("7-6-5-4-3-1"), ["7", "6", "5", "4", "3", "1"])
+        XCTAssertEqual(CarOrder.cars("Lok-9-8"), ["Lok", "9", "8"])
+        XCTAssertEqual(CarOrder.cars(nil), [])
+        XCTAssertEqual(CarOrder.arrow("7-6-5-4-3-1"), "1 → 7")
+        XCTAssertEqual(CarOrder.arrow("1-3-4-5-6-7"), "7 → 1")
+        XCTAssertEqual(CarOrder.arrow("Lok-9-8-7-6-5-4-3-2"), "2 → 9")
+        XCTAssertEqual(CarOrder.arrow("3"), "3")
+        XCTAssertNil(CarOrder.arrow(nil))
+        XCTAssertEqual(CarOrder.spoken("7-6-1"), "Vagnsordning, vagn 7 först, vagn 1 sist")
+        // Fältet avkodas från servern och saknas i äldre svar
+        let leg = try JSON.decoder.decode(Leg.self, from: Data(#"{"train":"538","date":"2026-12-31","carOrder":"7-6-5-4-3-1"}"#.utf8))
+        XCTAssertEqual(leg.carOrder, "7-6-5-4-3-1")
+        XCTAssertNil(try JSON.decoder.decode(Leg.self, from: Data(#"{"train":"538","date":"2026-12-31"}"#.utf8)).carOrder)
+        // Egen sida bara för första tåget innan det har gått
+        var s = try JSON.decoder.decode(TrainStatus.self, from: Data(ModelTests.real538.utf8))
+        s.state = .notDeparted
+        var first = leg; first.status = s
+        XCTAssertTrue(CarOrder.showsFirstPage(first, index: 0))
+        // Utan matchande station: tågets nästa avgång (namn och spår därifrån)
+        XCTAssertEqual(CarOrder.boarding(first).name, s.next?.name)
+        XCTAssertEqual(CarOrder.boarding(first).track, s.next?.track)
+        XCTAssertFalse(CarOrder.showsFirstPage(first, index: 1))
+        first.status?.state = .running
+        XCTAssertFalse(CarOrder.showsFirstPage(first, index: 0))
     }
 }

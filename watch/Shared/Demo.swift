@@ -187,8 +187,8 @@ enum Demo {
             second.next?.name = "Linköping C"; second.next?.track = "3"
             second.fetchedAt = fetched
             return Tour(date: "", tours: ["M1L526"], state: .active, current: 0, trains: [
-                Leg(train: "526", date: "", fromName: "Malmö C", toName: "Linköping C", dep: t(now, -40), arr: t(now, 139), tour: "M1L526", status: first),
-                Leg(train: "529", date: "", fromName: "Linköping C", toName: "Malmö C", dep: t(now, 182), arr: t(now, 350), tour: "M1L526", status: second)
+                Leg(train: "526", date: "", fromName: "Malmö C", toName: "Linköping C", dep: t(now, -40), arr: t(now, 139), tour: "M1L526", status: first, carOrder: "7-6-5-4-3-1"),
+                Leg(train: "529", date: "", fromName: "Linköping C", toName: "Malmö C", dep: t(now, 182), arr: t(now, 350), tour: "M1L526", status: second, carOrder: "1-3-4-5-6-7")
             ], fetchedAt: fetched)
         }
     }

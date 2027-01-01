@@ -17,6 +17,7 @@ import Messages from './Messages'
 import { shows } from '../lib/menu'
 import { DishView } from './Recipe'
 import { rowFor, hasRecipe } from '../lib/dishdata'
+import WorkDay, { useWorkDay, nightLine } from './WorkDay'
 
 // Köksskärmens block: ordning och storlek (bredd i kolumner, höjd i rader) sparas i enheten
 const K_DEFAULT = ['day', 'chores', 'meals', 'notes', 'msgs', 'shop', 'soon']
@@ -59,6 +60,7 @@ export default function Kitchen({ householdId, members, people, me, onExit, cust
   const layout = useKitchenLayout()
   const [arranging, setArranging] = useState(false)
   const byId = Object.fromEntries(members.map((m) => [m.id, m]))
+  const work = useWorkDay(householdId, members.map((m) => m.id))
   useEffect(() => { document.documentElement.classList.add('kiosk'); return () => document.documentElement.classList.remove('kiosk') }, [])
   // Helskärm (döljer webbläsarens adressrad). Skärmen hålls vaken av useWakeLock ovan.
   const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement
@@ -100,6 +102,7 @@ export default function Kitchen({ householdId, members, people, me, onExit, cust
         <div className="n-clock">{timeOf(now)}</div>
         <div className="n-date cap">{now.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <Weather household={household} tomorrow={h >= 21} />
+        {nightLine(work, byId, +now) && <p className="n-work">{nightLine(work, byId, +now)}</p>}
         {tmr.length > 0 && <p className="n-next">{h >= 21 ? 'Imorgon' : 'Idag'}: {tmr.map(shortLine).join(', ')}</p>}
         <p className="n-hint">Tryck för att visa allt</p>
       </div>
@@ -184,6 +187,8 @@ export default function Kitchen({ householdId, members, people, me, onExit, cust
         {canFs && <button className="k-exit k-fs" onClick={toggleFs} aria-label={isFs ? 'Lämna helskärm' : 'Helskärm'}>{isFs ? '⤡' : '⛶'}</button>}
         <button className="k-exit" onClick={onExit} aria-label="Stäng köksskärmen">✕</button>
       </header>
+
+      <WorkDay people={work} byId={byId} now={now} />
 
       {arranging && (
         <div className="k-arrange-bar">

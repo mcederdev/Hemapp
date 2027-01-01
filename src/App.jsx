@@ -96,6 +96,9 @@ export default function App() {
   return <Home me={me} />
 }
 
+// Köksskärmens demo för förhandsvisningen (?kokdemo=rast). Sparas innan adressen städas.
+try { const d = new URLSearchParams(location.search).get('kokdemo'); if (d !== null) sessionStorage.setItem('kokdemo', d) } catch { /* privat läge */ }
+
 function Home({ me }) {
   const [tab, setTab] = useState(() => {
     let fromUrl = new URLSearchParams(location.search).get('tab')

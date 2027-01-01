@@ -1,7 +1,7 @@
 // Push från servern (del 3). PÅHITTADE svar från Trafikverket, byggda efter datamodellen. Inte provat mot riktig data här.
 import { describe, it, expect } from 'vitest'
 import { groupRuns, pickRun, trainStatus } from '../supabase/functions/min-tur/live.js'
-import { pushAlerts, arrivalEta } from '../supabase/functions/min-tur/push.js'
+import { pushAlerts, arrivalEta, addReminders, shouldPush, expiresIn } from '../supabase/functions/min-tur/push.js'
 
 const stations = { M: { name: 'Malmö C' }, Lu: { name: 'Lund C' }, Mlb: { name: 'Mellby' }, Hm: { name: 'Hässleholm C' }, Av: { name: 'Alvesta' } }
 const at = (hm, s = '00') => `2026-12-28T${hm}:${s}.000+01:00`
@@ -75,6 +75,50 @@ describe('push före uppehåll', () => {
     const x = rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': done('18:42'), 'Avgang|Lu': done('18:44'), 'Avgang|Mlb': done('19:12'), 'Ankomst|Hm': done('19:18'), 'Avgang|Hm': done('19:20') })
     expect(alertsAt(x, now('20:00'), { toSig: 'Hm' }).alerts).toEqual([])
     expect(alertsAt(x, now('20:00')).alerts.find((a) => a.kind === 'stop').title).toBe('Alvesta om 5 min')
+  })
+})
+
+describe('klockans egen påminnelse som reserv', () => {
+  const x = rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': done('18:42'), 'Avgang|Lu': done('18:44'), 'Avgang|Mlb': done('19:12', 2), 'Ankomst|Hm': { EstimatedTimeAtLocation: at('19:30') } })
+  const withReminders = (x, n) => { const r = run(x, n); return addReminders(trainStatus(r, null, ctx(n)), r, { now: n }) }
+
+  it('har samma nyckel och samma ankomst som serverns notis', () => {
+    const n = now('19:14'), stop = alertsAt(x, n).alerts.find((a) => a.kind === 'stop')
+    const hm = withReminders(x, n).stops.find((s) => s.signature === 'Hm')
+    expect(hm.reminder).toEqual({ key: stop.key, eta: new Date(stop.why.eta).toISOString() })
+    expect(hm.reminder.key.length).toBeLessThanOrEqual(64)   // Apples gräns, nyckeln är också notisens id på klockan
+  })
+
+  it('inte för uppehåll som servern redan har skickat eller jag har tryckt OK på', () => {
+    const n = now('19:14'), r = run(x, n), key = alertsAt(x, n).alerts.find((a) => a.kind === 'stop').key
+    const s = addReminders(trainStatus(r, null, ctx(n)), r, { now: n, handled: new Set([key]) })
+    expect(s.stops.find((a) => a.signature === 'Hm').reminder).toBeUndefined()
+    expect(s.stops.find((a) => a.signature === 'Av').reminder).toBeDefined()
+  })
+
+  it('bara en av servern och klockan skickar', () => {
+    const a = { key: 'stop|506|d|Hm|1', kind: 'stop', why: { eta: now('19:20') } }, n = now('19:14')
+    const k = a.key, sent = (c, last = n - 60_000) => ({ [k]: { at: last, n: c, last } })
+    expect(shouldPush({}, a, n)).toBe(true)                                              // klockan har inte lagt den
+    expect(shouldPush({ armed: { [k]: now('19:20') } }, a, n)).toBe(false)               // klockan har den
+    expect(shouldPush({ armed: { [k]: now('19:18') }, sent: sent(1) }, a, n)).toBe(false) // inga upprepningar heller
+    expect(shouldPush({ armed: { [k]: now('19:05') } }, a, n)).toBe(true)                // tåget har stått länge: ny notis
+    expect(shouldPush({ acked: { [k]: n } }, a, n)).toBe(false)                          // OK på klockans egen
+    expect(shouldPush({ sent: sent(1) }, a, n)).toBe(true)                               // upprepas tills OK, högst 3
+    expect(shouldPush({ sent: sent(3) }, a, n)).toBe(false)
+    expect(shouldPush({ sent: sent(1), acked: { [k]: n } }, a, n)).toBe(false)
+  })
+
+  it('en upprepning sparas inte av Apple när klockan saknar nät', () => {
+    expect(expiresIn({ kind: 'stop', why: { eta: Date.now() + 360_000 } }, false)).toBe(30)
+    expect(expiresIn({ kind: 'stop', why: { eta: Date.now() + 360_000 } }, true)).toBeCloseTo(360, -1)
+    expect(expiresIn({ kind: 'delay' }, true)).toBe(600)
+  })
+
+  it('finns även för uppehåll med bara påstigning, men inte för passerade', () => {
+    const s = withReminders(rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': { Advertised: false } }), now('18:35'))
+    expect(s.stops.find((a) => a.signature === 'Lu').reminder.key).toBe(alertsAt(rows({ 'Avgang|M': done('18:30'), 'Ankomst|Lu': { Advertised: false } }), now('18:37')).alerts[0].key)
+    expect(withReminders(x, now('19:14')).passedStops.every((a) => !a.reminder)).toBe(true)
   })
 })
 

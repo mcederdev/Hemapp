@@ -47,7 +47,7 @@ xcodebuild test -project MinTur.xcodeproj -scheme MinTur -destination 'platform=
 - **Detaljer** (tryck på tåget): kommande uppehåll med spår, annonserad orsak och möjlig orsak.
 - **Urtavla** (svep åt höger, åt motsatt håll mot Annat tåg): välj hur Min tur ser ut. *Ordinarie* (som förut), *Instrument* (mätare där tända streck är minuterna kvar, fasta platser för spår, sida och försening, dörrsidan som ett block inför uppehållet) eller *Avskalad* (en stor siffra och högst två rader, ljuslinje på dörrsidan). Kronan bläddrar, tryck för att välja. Sista 30 sekunderna före avgång är den vita rutan i alla tre.
 - **Annat tåg** (svep åt vänster): ange tågnummer med sifferknappar eller välj ett av de senaste. Det följda tåget ersätter turen på huvudsidan tills du trycker *Tillbaka till min tur*. Här finns också inställningarna.
-- **Påminnelse**: 5 minuter före varje kommande ankomst (beräknad tid) kommer en notis med station, tid och spår. Den läggs om vid varje hämtning. Stängs av under Inställningar.
+- **Påminnelse**: 6 minuter före varje kommande ankomst (beräknad tid) kommer en notis med station, tid och spår. Den läggs om vid varje hämtning. Stängs av under Inställningar.
 
 ## Uppdatering
 - Var 15:e sekund när appen är framme, annars inget. Hämtar direkt när du lyfter handleden.
@@ -65,7 +65,7 @@ Serveradressen ligger i `Config/Server.xcconfig`. Där finns inga nycklar. Trafi
 
 Servern (min-tur, action `push_tick`) körs varje minut av pg_cron för klockor som har skickat en push-adress. Den skickar:
 
-- **Före varje uppehåll**: när tåget passerar driftplatsen som enligt tidtabellen ligger 4–8 min före (t.ex. Mellby före Hässleholm C), räknat från passagen. Annars när beräknad ankomst är 5 min bort.
+- **Före varje uppehåll**: 5,5–6,5 min före ankomst, räknat från den senaste platsen tåget passerade. Har appen hämtat tåget under kvarten innan lägger klockan notisen själv (6 min före, fungerar utan nät) och säger till servern, som då inte skickar den. Så blir det aldrig två.
 - **Nytt spår** vid ett uppehåll som är kvar.
 - **Försening** som har ökat med minst 3 minuter.
 
