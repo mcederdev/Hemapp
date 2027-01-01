@@ -51,6 +51,22 @@ export function arrivalEta(all, arr, { now, delay = 0, before = null } = {}) {
   return { eta: planned + delay * MIN, from: 'tidtabell' }
 }
 
+const stopKey = (run, arr) => `stop|${run.train}|${run.date}|${arr.LocationSignature}|${plannedOf(arr)}`
+
+/**
+ * Lägger samma ankomsttid och notisnyckel på uppehållen i status, så att klockan kan lägga en egen påminnelse
+ * som reserv. Den kommer även när Apples push dröjer (536 i Linköping 1/1 2027: skickad 14:48, framme 14:51).
+ */
+export function addReminders(status, run, { now = Date.now(), before = null } = {}) {
+  if (!['running', 'at_station', 'not_departed'].includes(status.state)) return status
+  const arrivals = servedRows(run.rows).filter((r) => isArrival(r) && !r.Canceled && !Number.isFinite(actualOf(r)) && Number.isFinite(plannedOf(r)))
+  for (const s of [...(status.stops || []), status.next]) {
+    const arr = s?.arrival && arrivals.find((r) => r.LocationSignature === s.signature && plannedOf(r) === T(s.arrival.planned))
+    if (arr) s.reminder = { key: stopKey(run, arr), eta: new Date(arrivalEta(run.rows, arr, { now, delay: status.delayMinutes || 0, before }).eta).toISOString() }
+  }
+  return status
+}
+
 /**
  * Notiser för ett tåg just nu.
  * run: körningen från groupRuns/pickRun (alla rader, också driftplatser)
@@ -90,7 +106,7 @@ export function pushAlerts(run, status, opts = {}) {
       const track = arr.TrackAtLocation || dep?.TrackAtLocation
       const exchange = status.stops?.find((s) => s.signature === arr.LocationSignature)?.exchange
       alerts.push({
-        key: `stop|${id}|${arr.LocationSignature}|${planned}`, kind: 'stop',
+        key: stopKey(run, arr), kind: 'stop',
         // Sparas med notisen, så att det går att se efteråt varför den kom när den kom
         why: { eta, from, estimate: Number.isFinite(estimatedOf(arr)) ? estimatedOf(arr) : null },
         title: `${name(arr.LocationSignature)} om ${left} min`,

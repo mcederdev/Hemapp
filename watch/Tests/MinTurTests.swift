@@ -100,7 +100,7 @@ final class AlertPlanTests: XCTestCase {
         let plan = AlertPlan.plan(s, now: now)
         // Hässleholm kommer om 3 min (+4 sent = 7 min) → påminnelse om 2 min
         XCTAssertEqual(plan.first?.title, "Hässleholm C om 5 min")
-        XCTAssertEqual(plan.first?.fireAt, now.addingTimeInterval(2 * 60))
+        XCTAssertEqual(plan.first?.fireAt, now.addingTimeInterval(7 * 60 - AlertPlan.stopLead))
         XCTAssertTrue(plan.first?.body.contains("spår 3") ?? false)
         XCTAssertEqual(plan.count, 5)
     }
@@ -108,15 +108,31 @@ final class AlertPlanTests: XCTestCase {
     func testWithoutEstimateTheCurrentDelayMovesTheAlert() {
         var s = Demo.status(train: "526", scenario: .running, now: now)
         // Ingen beräknad tid för Stockholm C (ankomst om 230 min). 4 min sent → påminnelse 229 min fram, 3 min före → 222.
-        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 + 4 - 5) * 60))
+        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 + 4) * 60 - AlertPlan.stopLead))
         s.delayMinutes = -3
-        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 - 3 - 5) * 60))
+        XCTAssertEqual(AlertPlan.plan(s, now: now).last?.fireAt, now.addingTimeInterval((230 - 3) * 60 - AlertPlan.stopLead))
     }
 
     func testStopsAfterMyPartGetNoAlert() {
         let s = Demo.status(train: "526", scenario: .running, now: now)
         let plan = AlertPlan.plan(s, until: "Av", now: now)
         XCTAssertEqual(plan.map(\.title), ["Hässleholm C om 5 min", "Alvesta om 5 min"])
+    }
+
+    /// Reserven när servern skickar push: samma id som pushen, serverns ankomsttid, bara nära hämtningen och inte efter OK
+    func testBackupUsesServerEtaAndKeyOnlyNearTheFetch() {
+        var s = Demo.status(train: "526", scenario: .running, now: now)
+        s.fetchedAt = now
+        XCTAssertTrue(AlertPlan.plan(s, backup: true, now: now).isEmpty)   // äldre server utan påminnelse i svaret
+        s.stops?[0].reminder = StopReminder(key: "stop|526|d|Hm|1", eta: now.addingTimeInterval(9 * 60))
+        s.stops?[1].reminder = StopReminder(key: "stop|526|d|Av|2", eta: now.addingTimeInterval(40 * 60))
+        let plan = AlertPlan.plan(s, backup: true, now: now)
+        XCTAssertEqual(plan.map(\.id), ["stop|526|d|Hm|1"])
+        XCTAssertEqual(plan.first?.fireAt, now.addingTimeInterval(9 * 60 - AlertPlan.stopLead))
+        XCTAssertGreaterThanOrEqual(AlertPlan.stopLead, 5 * 60)
+        XCTAssertTrue(AlertPlan.plan(s, backup: true, acked: ["stop|526|d|Hm|1"], now: now).isEmpty)
+        s.fetchedAt = now.addingTimeInterval(-14 * 60)   // gammalt svar: tåget kan ha blivit försenat
+        XCTAssertTrue(AlertPlan.plan(s, backup: true, now: now).isEmpty)
     }
 
     func testNothingForArrivedOrCanceledTrain() {

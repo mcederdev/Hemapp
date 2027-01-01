@@ -1,7 +1,8 @@
 import Foundation
 import UserNotifications
+import WatchKit
 
-// Lokala notiser 5 minuter före uppehåll. Klockan vibrerar och visar notisen även när appen inte är framme.
+// Lokala notiser drygt 5 minuter före uppehåll, också som reserv när servern skickar push. Klockan vibrerar och visar notisen även när appen inte är framme.
 @MainActor
 enum StopAlerts {
     static let prefix = "local|"
@@ -16,6 +17,17 @@ enum StopAlerts {
 
     static func requestPermission() async {
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+    }
+
+    /// Notiser jag har tryckt OK på. De läggs inte ut igen när påminnelserna läggs om.
+    static var acked: Set<String> { Set(UserDefaults.standard.stringArray(forKey: Store.Key.acked) ?? []) }
+
+    static func markAcked(_ key: String) {
+        let old = (UserDefaults.standard.stringArray(forKey: Store.Key.acked) ?? []).filter { $0 != key }
+        UserDefaults.standard.set(Array((old + [key]).suffix(50)), forKey: Store.Key.acked)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [key])
+        center.removeDeliveredNotifications(withIdentifiers: [key])
     }
 
     /// Tar bort gamla påminnelser och lägger in nya för tåget som visas och för rasterna
@@ -33,7 +45,7 @@ enum StopAlerts {
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
         let now = Date()
         for a in stops + breaks {
-            let isStop = a.id.hasPrefix("\(prefix)") && !a.id.hasPrefix(AlertPlan.breakPrefix)
+            let isStop = !a.id.hasPrefix(AlertPlan.breakPrefix)
             let content = UNMutableNotificationContent()
             content.title = a.title
             content.body = a.body
@@ -75,14 +87,20 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         let content = notification.request.content
         guard content.categoryIdentifier == StopAlerts.category else { return [.banner, .sound] }
         let info = AlertInfo(content, id: notification.request.identifier)
-        await MainActor.run { model?.alert = info }
-        return [.sound]
+        return await MainActor.run {
+            model?.alert = info
+            // Handleden nere: appen ligger framme men är inte aktiv. Då ska klockan själv visa notisen och vibrera.
+            guard WKApplication.shared().applicationState == .active else { return [.banner, .list, .sound] }
+            WKInterfaceDevice.current().play(.notification)
+            return [.sound]
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let content = response.notification.request.content
         guard content.categoryIdentifier == StopAlerts.category else { return }
         let key = (content.userInfo["key"] as? String) ?? response.notification.request.identifier
+        await MainActor.run { if model?.alert?.id == key { model?.alert = nil } }
         await Push.ack(key)
     }
 }

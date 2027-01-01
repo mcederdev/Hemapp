@@ -52,6 +52,7 @@ enum Push {
 
     /// OK på en notis från servern
     static func ack(_ key: String) async {
+        StopAlerts.markAcked(key)
         guard !key.hasPrefix(StopAlerts.prefix) else { return }   // klockans egna påminnelser finns inte på servern
         try? await client?.ack(key)
     }

@@ -17,7 +17,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import { tourPlan, tourTrains, hhmm } from './turregister.js'
 import { groupRuns, pickRun, trainStatus, tourState, legEnds, myArrival, tourBreaks, breakTimes, routeFrom, routeStops, sisterTrains, nameCauses } from './live.js'
-import { pushAlerts } from './push.js'
+import { pushAlerts, addReminders } from './push.js'
 
 const TZ = 'Europe/Stockholm'
 const API = 'https://api.trafikinfo.trafikverket.se/v2/data.json'
@@ -208,12 +208,16 @@ async function eventOwner(key: string, id: string) {
   return owner
 }
 
+/** Samma tåg dagen innan visar hur mycket luft tidtabellen har in mot stationen */
+const dayBefore = (runs: any[], run: any) => runs.find((r) => r.date === addDays(run.date, -1) && r.owner === run.owner)?.rows ?? null
+
 /** Hela svaret för ett tåg: läget, störningar på vägen och vilket tåg som orsakat förseningen. */
 async function fullStatus(key: string, run: any, entry: any, st: any, now: number, opts: { toSig?: string | null, causes?: boolean } = {}) {
   const route = await loadRoute(key, run)
   const status: any = trainStatus(run, positionFor(entry.positions, run.date), {
     ...st, events: eventCache?.events ?? [], operative: eventCache?.operative ?? [], route, toSig: opts.toSig, now, fetchedAt: entry.at
   })
+  addReminders(status, run, { now, before: dayBefore(groupRuns(entry.rows), run) })
   if (opts.causes === false || !status.possibleReasons.length) return status
   const ids = status.possibleReasons.map((p: any) => p.eventId).filter(Boolean).slice(0, 5)
   const owners = Object.fromEntries(await Promise.all(ids.map(async (id: string) => [id, await eventOwner(key, id)])))
@@ -380,8 +384,7 @@ async function pushTick(key: string) {
     const status = await fullStatus(key, run, data[w.train], st, now, { toSig: ends.toSig, causes: false })
     const memKey = `${run.train}|${run.date}`
     state.trains ??= {}; state.sent ??= {}
-    // Samma tåg dagen innan visar hur mycket luft tidtabellen har in mot stationen
-    const before = runs.filter((r: any) => r.date === addDays(run.date, -1) && r.owner === run.owner)[0]?.rows ?? null
+    const before = dayBefore(runs, run)
     const { alerts, memory } = pushAlerts(run, status, { before, fromSig: ends.fromSig, toSig: ends.toSig, memory: state.trains[memKey], now, name })
     state.trains[memKey] = { ...memory, at: now }
     state.acked ??= {}
