@@ -54,18 +54,38 @@ export function arrivalEta(all, arr, { now, delay = 0, before = null } = {}) {
 const stopKey = (run, arr) => `stop|${run.train}|${run.date}|${arr.LocationSignature}|${plannedOf(arr)}`
 
 /**
- * Lägger samma ankomsttid och notisnyckel på uppehållen i status, så att klockan kan lägga en egen påminnelse
- * som reserv. Den kommer även när Apples push dröjer (536 i Linköping 1/1 2027: skickad 14:48, framme 14:51).
+ * Lägger samma ankomsttid och notisnyckel på uppehållen i status, så att klockan kan lägga notisen själv. Den kommer
+ * även när Apples push dröjer (536 i Linköping 1/1 2027: skickad 14:48, framme 14:51).
+ * handled: nycklar som servern redan har skickat eller jag har tryckt OK på. De får ingen påminnelse på klockan.
  */
-export function addReminders(status, run, { now = Date.now(), before = null } = {}) {
+export function addReminders(status, run, { now = Date.now(), before = null, handled = null } = {}) {
   if (!['running', 'at_station', 'not_departed'].includes(status.state)) return status
   const arrivals = servedRows(run.rows).filter((r) => isArrival(r) && !r.Canceled && !Number.isFinite(actualOf(r)) && Number.isFinite(plannedOf(r)))
   for (const s of [...(status.stops || []), status.next]) {
     const arr = s?.arrival && arrivals.find((r) => r.LocationSignature === s.signature && plannedOf(r) === T(s.arrival.planned))
-    if (arr) s.reminder = { key: stopKey(run, arr), eta: new Date(arrivalEta(run.rows, arr, { now, delay: status.delayMinutes || 0, before }).eta).toISOString() }
+    if (arr && !handled?.has(stopKey(run, arr))) s.reminder = { key: stopKey(run, arr), eta: new Date(arrivalEta(run.rows, arr, { now, delay: status.delayMinutes || 0, before }).eta).toISOString() }
   }
   return status
 }
+
+const REPEAT_KINDS = new Set(['stop', 'track'])  // upprepas tills jag trycker OK
+const REPEAT_MAX = 3, REPEAT_EVERY = 55_000      // högst 3 gånger, cirka en gång i minuten
+const ARMED_DRIFT = 10 * MIN                     // tåget har stått länge sedan klockan lade sin notis: då behövs en ny
+
+/**
+ * Ska servern skicka notisen? Bara en av servern och klockan ansvarar för ett uppehåll, så att det inte blir dubbelt:
+ * har klockan meddelat att den har lagt notisen själv (state.armed: nyckel → ankomsten den räknade med) är servern tyst.
+ */
+export function shouldPush(state, a, now = Date.now()) {
+  const s = state.sent?.[a.key], prev = typeof s === 'number' ? { at: s, n: 1, last: s } : s
+  const armed = state.armed?.[a.key]
+  if (armed != null && !(a.why?.eta > armed + ARMED_DRIFT)) return false
+  if (!prev) return !(state.acked?.[a.key] && armed == null)
+  return !state.acked?.[a.key] && REPEAT_KINDS.has(a.kind) && prev.n < REPEAT_MAX && now - prev.last >= REPEAT_EVERY
+}
+
+/** Apple sparar inte en notis längre än så här om klockan saknar nät. En upprepning som kommer sent är bara en dubblett. */
+export const expiresIn = (a, first) => (a.kind !== 'stop' ? 600 : first ? Math.max(30, Math.round(((a.why?.eta ?? 0) - Date.now()) / 1000)) : 30)
 
 /**
  * Notiser för ett tåg just nu.

@@ -461,6 +461,21 @@ describe('funktionen min-tur', () => {
     expect((await call({ action: 'train', train: '526' }, { 'x-watch-token': token })).status).toBe(401)
   })
 
+  it('klockan talar om vilka notiser den har lagt själv, och får inga påminnelser för det som redan är skickat', async () => {
+    vi.setSystemTime(new Date('2026-12-28T07:30:00Z'))
+    const start = await call({ action: 'pair_start' }, web())
+    const w = { 'x-watch-token': (await call({ action: 'pair_claim', code: start.body.code })).body.token }
+    const stops = async () => (await call({ action: 'mine' }, w)).body.trains[0].status.stops.filter((s) => s.reminder)
+    const [first, ...rest] = await stops()
+    expect(first.reminder.key).toMatch(/^stop\|526\|2026-12-28\|/)
+    tables.watch_devices[0].push_state = { sent: { x: 1 } }
+    expect((await call({ action: 'armed', stops: { [first.reminder.key]: first.reminder.eta, skräp: 'x' } }, w)).body).toEqual({ ok: true })
+    expect(tables.watch_devices[0].push_state).toEqual({ sent: { x: 1 }, armed: { [first.reminder.key]: Date.parse(first.reminder.eta) } })
+    expect((await call({ action: 'armed', stops: {} }, web())).status).toBe(403)
+    tables.watch_devices[0].push_state = { sent: { [first.reminder.key]: { n: 1 } } }
+    expect((await stops()).map((s) => s.reminder.key)).toEqual(rest.map((s) => s.reminder.key))
+  })
+
   it('koden slutar gälla efter 5 minuter och efter 5 fel försök', async () => {
     vi.setSystemTime(new Date('2026-12-28T12:00:00Z'))
     const a = await call({ action: 'pair_start' }, web())

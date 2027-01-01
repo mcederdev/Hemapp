@@ -33,7 +33,7 @@ final class AppModel {
             }
         }
     }
-    /// Servern skickar påminnelserna som push (se Push.swift). Klockans egna ligger då bara som reserv för nästa uppehåll.
+    /// Servern skickar påminnelserna som push (se Push.swift). Klockan tar då bara uppehållen nära hämtningen (se AlertPlan).
     var serverPush: Bool { demo == nil && isPaired && tour?.push == true }
     private var pushRegistered = false
 
@@ -119,8 +119,9 @@ final class AppModel {
         if askPermission { await StopAlerts.requestPermission() }
         let w = watchedStatus
         let on = stopAlerts && canFetch
-        let stops = on ? AlertPlan.plan(w?.status, until: w?.endSig, backup: serverPush, acked: StopAlerts.acked) : []
+        let stops = on ? AlertPlan.plan(w?.status, until: w?.endSig, shared: serverPush, acked: StopAlerts.acked, armed: StopAlerts.armed) : []
         await StopAlerts.schedule(stops, breaks: on ? AlertPlan.breaks(tour) : [], train: w?.status.train)
+        if demo == nil && isPaired { await Push.report(StopAlerts.armed) }
     }
 
     /// Pågående tåg väljs automatiskt, men bara när det byts, så att kronan inte hoppar tillbaka medan man läser

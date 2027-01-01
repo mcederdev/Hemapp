@@ -25,5 +25,6 @@ enum Store {
         static let stopAlerts = "stopAlerts"
         static let face = "watchFace"
         static let acked = "ackedAlerts"
+        static let armed = "armedAlerts"
     }
 }
